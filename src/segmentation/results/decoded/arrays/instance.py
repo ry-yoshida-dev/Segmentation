@@ -94,7 +94,14 @@ class InstanceResult(ScoredRegions):
         -------
         Self
             Result of these instances.
+
+        Raises
+        ------
+        IndexError
+            If a row is not in ``[0, N)``; negative rows do not count from the end.
         """
+        if len(rows) and (rows.min() < 0 or rows.max() >= len(self)):
+            raise IndexError(f"rows must be in [0, {len(self)}). got {rows}")
         return replace(
             self,
             masks=self.masks[rows],

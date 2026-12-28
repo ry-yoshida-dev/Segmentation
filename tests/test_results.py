@@ -53,6 +53,12 @@ def test_no_instances_is_a_result() -> None:
     assert result.image_size.width == 10
 
 
+@pytest.mark.parametrize("row", [-1, 2])
+def test_rows_that_do_not_exist_are_refused(row: int) -> None:
+    with pytest.raises(IndexError, match="rows must be in"):
+        instances().select(np.array([row], dtype=np.int64))
+
+
 def test_panoptic_segments_give_masks_and_classes() -> None:
     segment_map: Int32Array = np.full((6, 10), PanopticResult.NO_SEGMENT, dtype=np.int32)
     segment_map[:2] = 0
