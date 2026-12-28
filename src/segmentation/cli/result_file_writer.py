@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,32 @@ class ResultFileWriter:
     """
 
     @classmethod
+    def check_images_are_kept(cls, directory: Path, image_paths: Iterable[str], task: SegmentationTask) -> None:
+        """
+        Reject a directory where writing the map of an image would replace the image itself.
+
+        Parameters
+        ----------
+        directory : Path
+            Directory ``write`` will get; may be missing.
+        image_paths : Iterable[str]
+            Paths of the images to segment.
+        task : SegmentationTask
+            Task of the results.
+
+        Raises
+        ------
+        ValueError
+            If an image is the PNG file its map would be written to.
+        """
+        if task is SegmentationTask.INSTANCE:
+            return
+        for image_path in image_paths:
+            map_path: Path = cls._path(directory, image_path, ".png")
+            if map_path.exists() and map_path.samefile(image_path):
+                raise ValueError(f"the map of {image_path} would replace the image; choose another output directory.")
+
+    @classmethod
     def write(
         cls,
         directory: Path,
@@ -43,18 +70,17 @@ class ResultFileWriter:
         dataset : DatasetClassSet | None
             Dataset of the classes; None for a model of its own classes.
         """
-        path: Path = directory / f"{Path(image_path).stem}.json"
         task: SegmentationTask
         entries: list[dict[str, object]]
         match result:
             case SemanticResult():
                 task, entries = SegmentationTask.SEMANTIC, cls._classes(result)
-                cls._write_map(path.with_suffix(".png"), result.class_map)
+                cls._write_map(cls._path(directory, image_path, ".png"), result.class_map)
             case InstanceResult():
                 task, entries = SegmentationTask.INSTANCE, cls._instances(result)
             case PanopticResult():
                 task, entries = SegmentationTask.PANOPTIC, cls._segments(result)
-                cls._write_map(path.with_suffix(".png"), result.segment_map)
+                cls._write_map(cls._path(directory, image_path, ".png"), result.segment_map)
         document: dict[str, object] = {
             "image": image_path,
             "width": result.image_size.width,
@@ -63,7 +89,13 @@ class ResultFileWriter:
             "class_set": None if dataset is None else dataset.value,
             cls._entry_name(task): entries,
         }
-        path.write_text(json.dumps(document, ensure_ascii=False) + "\n", encoding="utf-8")
+        cls._path(directory, image_path, ".json").write_text(
+            json.dumps(document, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
+    @staticmethod
+    def _path(directory: Path, image_path: str, suffix: str) -> Path:
+        return directory / f"{Path(image_path).stem}{suffix}"
 
     @staticmethod
     def _entry_name(task: SegmentationTask) -> str:

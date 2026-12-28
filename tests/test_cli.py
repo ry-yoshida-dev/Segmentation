@@ -166,6 +166,20 @@ def test_weights_are_described_by_options(tmp_path: Path) -> None:
     assert settings.dataset_class_set is None
 
 
+@pytest.mark.parametrize("task", ["semantic", "panoptic"])
+def test_an_image_is_never_replaced_by_its_map(tmp_path: Path, capsys: pytest.CaptureFixture[str], task: str) -> None:
+    write_images(tmp_path, ["a.jpg", "b.png"])
+    before: bytes = (tmp_path / "b.png").read_bytes()
+    with pytest.raises(SystemExit):
+        run(tmp_path, "--preset", PRESET, "--output-directory", tmp_path, "--task", task)
+    assert "b.png would replace the image" in capsys.readouterr().err
+    assert (tmp_path / "b.png").read_bytes() == before
+    assert not (tmp_path / "a.json").exists()
+    run(tmp_path, "--preset", PRESET, "--output-directory", tmp_path, "--task", "instance")
+    assert (tmp_path / "b.png").read_bytes() == before
+    assert (tmp_path / "b.json").exists()
+
+
 @pytest.mark.parametrize(
     ("options", "message"),
     [

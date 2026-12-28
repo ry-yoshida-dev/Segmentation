@@ -40,7 +40,7 @@ class SegmentCommand:
     revision and verified against their digests; ``--hub-cache-directory`` and ``--offline`` choose the cache and forbid
     requests. Images are read one mini-batch at a time, upright as their EXIF orientation says; files that cannot be
     used are reported on the error stream and skipped. Invalid arguments and weights that cannot be loaded are reported
-    before the output directory is made.
+    before the output directory is made, and so is an output directory where a map would replace its image.
 
     Installed as the ``segment-images`` script.
     """
@@ -102,6 +102,7 @@ class SegmentCommand:
             settings: SegmentationModelSettings = cls._settings(parser, namespace)
             task: SegmentationTask = settings.task if namespace.task is None else namespace.task
             settings = cls._with_post_processing(settings, task, namespace)
+            ResultFileWriter.check_images_are_kept(namespace.output_directory, image_paths, task)
             hub_cache_directory: Path | None = namespace.hub_cache_directory
             model: SegmentationModel = SegmentationModelLoader.load(
                 settings,
