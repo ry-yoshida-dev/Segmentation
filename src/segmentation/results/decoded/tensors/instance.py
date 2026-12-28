@@ -59,7 +59,7 @@ class InstanceTensors:
 
     def to_result(self) -> InstanceResult:
         """
-        Copy to the host.
+        Copy to the host; the arrays share no memory with the tensors, which may be on the CPU already.
 
         Returns
         -------
@@ -67,8 +67,8 @@ class InstanceTensors:
             The same instances as NumPy arrays.
         """
         return InstanceResult(
-            masks=self.masks.cpu().numpy(),
+            masks=self.masks.to("cpu", copy=True).numpy(),
             confidences=self.confidences.float().cpu().numpy().astype(np.float64),
-            class_indices=self.class_indices.cpu().numpy(),
+            class_indices=self.class_indices.to("cpu", copy=True).numpy(),
             class_set=self.class_set,
         )

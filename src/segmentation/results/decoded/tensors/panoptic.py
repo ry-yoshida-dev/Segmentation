@@ -63,7 +63,7 @@ class PanopticTensors:
 
     def to_result(self) -> PanopticResult:
         """
-        Copy to the host.
+        Copy to the host; the arrays share no memory with the tensors, which may be on the CPU already.
 
         Returns
         -------
@@ -71,8 +71,8 @@ class PanopticTensors:
             The same segments as NumPy arrays.
         """
         return PanopticResult(
-            segment_map=self.segment_map.cpu().numpy(),
+            segment_map=self.segment_map.to("cpu", copy=True).numpy(),
             confidences=self.confidences.float().cpu().numpy().astype(np.float64),
-            class_indices=self.class_indices.cpu().numpy(),
+            class_indices=self.class_indices.to("cpu", copy=True).numpy(),
             class_set=self.class_set,
         )

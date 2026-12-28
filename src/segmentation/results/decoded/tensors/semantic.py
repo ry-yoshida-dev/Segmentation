@@ -31,7 +31,7 @@ class SemanticTensors:
 
     def to_result(self) -> SemanticResult:
         """
-        Copy to the host.
+        Copy to the host; the arrays share no memory with the tensors, which may be on the CPU already.
 
         Returns
         -------
@@ -39,7 +39,7 @@ class SemanticTensors:
             The same maps as NumPy arrays.
         """
         return SemanticResult(
-            class_map=self.class_map.cpu().numpy(),
-            scores=self.scores.float().cpu().numpy(),
+            class_map=self.class_map.to("cpu", copy=True).numpy(),
+            scores=self.scores.to("cpu", torch.float32, copy=True).numpy(),
             class_set=self.class_set,
         )

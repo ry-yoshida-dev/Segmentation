@@ -6,9 +6,11 @@ from segmentation_format import CityscapesClass
 
 from segmentation import (
     InstanceResult,
+    InstanceTensors,
     PanopticResult,
     PanopticTensors,
     SemanticResult,
+    SemanticTensors,
 )
 
 
@@ -129,3 +131,26 @@ def test_half_precision_results_reach_the_host() -> None:
         class_set=CityscapesClass,
     )
     assert tensors.to_result().confidences.tolist() == [0.5]
+
+
+def test_results_share_no_memory_with_their_tensors() -> None:
+    zeros: torch.Tensor = torch.zeros((2, 2), dtype=torch.int32)
+    classes: torch.Tensor = torch.zeros(1, dtype=torch.int64)
+    ones: torch.Tensor = torch.ones(1)
+    masks_of_one: torch.Tensor = torch.ones((1, 2, 2), dtype=torch.bool)
+    scores: torch.Tensor = torch.ones((2, 2))
+    semantic: SemanticResult = SemanticTensors(class_map=zeros, scores=scores, class_set=CityscapesClass).to_result()
+    instance: InstanceResult = InstanceTensors(
+        masks=masks_of_one, confidences=ones, class_indices=classes, class_set=CityscapesClass
+    ).to_result()
+    panoptic: PanopticResult = PanopticTensors(
+        segment_map=zeros, confidences=ones, class_indices=classes, class_set=CityscapesClass
+    ).to_result()
+    for tensor in (zeros, classes, ones, masks_of_one, scores):
+        tensor.fill_(0 if tensor.any() else 1)
+    assert (semantic.class_map == 0).all()
+    assert (semantic.scores == 1.0).all()
+    assert instance.masks.all()
+    assert (instance.confidences[0], instance.class_indices[0]) == (1.0, 0)
+    assert (panoptic.segment_map == 0).all()
+    assert (panoptic.confidences[0], panoptic.class_indices[0]) == (1.0, 0)
