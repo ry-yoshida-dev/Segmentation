@@ -14,7 +14,7 @@ from transformers.image_processing_utils import BaseImageProcessor
 
 from ...settings.model import SegmentationModelSettings
 from ..weights import SEGMENTATION_WEIGHTS
-from .export import SegmentationExportManifest
+from .export import ExportedSegmentationModels
 from .family import CheckpointFamily
 from .label_columns import LabelColumns
 from .module import SegmentationModule
@@ -205,15 +205,15 @@ class SegmentationCheckpoint:
         stuff_class_names: Collection[str],
     ) -> Self:
         directory: Path = Path(settings.weights.name)
-        manifest: SegmentationExportManifest = SegmentationExportManifest.read(directory)
-        if (manifest.backend, manifest.family) != (settings.backend, family.value):
+        exported_models: ExportedSegmentationModels = ExportedSegmentationModels.read(directory)
+        if (exported_models.backend, exported_models.family) != (settings.backend, family.value):
             raise ValueError(
-                f"{directory} was exported from a {manifest.family} checkpoint of {manifest.backend}, not "
-                + f"{family.value} of {settings.backend}."
+                f"{directory} was exported from a {exported_models.family} checkpoint of {exported_models.backend}, "
+                + f"not {family.value} of {settings.backend}."
             )
-        manifest.check_runtime(settings.execution.runtime, directory)
+        exported_models.check_runtime(settings.execution.runtime, directory)
         license: LicenseExpression = model_downloader.check_use(
-            SEGMENTATION_WEIGHTS, replace(settings.weights, name=manifest.source_weights)
+            SEGMENTATION_WEIGHTS, replace(settings.weights, name=exported_models.source_weights)
         )
         loader: TransformersLoader = TransformersLoader(
             model_downloader.hub_settings.pretrained_keywords(settings.weights.name)
@@ -221,6 +221,6 @@ class SegmentationCheckpoint:
         return cls(
             label_columns=cls.checked_label_columns(loader, settings, family, stuff_class_names),
             processor=loader.load_image_processor(),
-            runtime=settings.execution.open_model(directory, manifest.model),
+            runtime=settings.execution.open_model(directory, exported_models.model),
             license=license,
         )

@@ -21,7 +21,7 @@ class CheckpointFamily(Protocol):
         Returns
         -------
         str
-            Value of the enum member, as settings and export manifests write it.
+            Value of the enum member, as settings and export records write it.
         """
         ...
 

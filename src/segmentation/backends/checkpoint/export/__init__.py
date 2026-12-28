@@ -1,3 +1,3 @@
-from .manifest import SegmentationExportManifest
+from .models import ExportedSegmentationModels
 
-__all__ = ["SegmentationExportManifest"]
+__all__ = ["ExportedSegmentationModels"]

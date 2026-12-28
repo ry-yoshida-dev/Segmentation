@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from dataclass_initializer import DataclassInitializer
-from inference_engine import ExportManifest, OnnxExportSettings
+from inference_engine import ExportedModels, OnnxExportSettings
 from model_downloader import ModelDownloader
 
 from ...backends import SegmentationBackend
@@ -25,7 +25,7 @@ class SegmentationExporter:
         export_settings: OnnxExportSettings | None = None,
         *,
         model_downloader: ModelDownloader | None = None,
-    ) -> ExportManifest:
+    ) -> ExportedModels:
         """
         Export the checkpoint of ``settings``.
 
@@ -35,7 +35,7 @@ class SegmentationExporter:
             Backend and weights; ``device`` and ``precision`` are ignored, exported models are float32.
         directory : Path
             Directory to write; created when missing. A Triton model repository goes into its
-            ``ExportManifest.TRITON_REPOSITORY_DIRECTORY``.
+            ``ExportedModels.TRITON_REPOSITORY_DIRECTORY``.
         export_settings : OnnxExportSettings | None
             Runtime to export for, with the names and serving options of Triton models; None exports for ONNX Runtime.
         model_downloader : ModelDownloader | None
@@ -44,8 +44,8 @@ class SegmentationExporter:
 
         Returns
         -------
-        ExportManifest
-            Manifest, saved in ``directory``.
+        ExportedModels
+            Exported models, as recorded in ``directory``.
 
         Raises
         ------

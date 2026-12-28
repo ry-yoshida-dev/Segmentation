@@ -24,7 +24,7 @@ from segmentation import (
     SegmentationModelLoader,
     SegmentationModelSettings,
 )
-from segmentation.backends.checkpoint.export import SegmentationExportManifest
+from segmentation.backends.checkpoint.export import ExportedSegmentationModels
 from segmentation.backends.mask_classification import MaskClassificationFamily
 from segmentation.backends.mask_classification.model import MaskClassificationModel
 from segmentation.backends.pixel_classification import PixelClassificationFamily
@@ -76,8 +76,8 @@ def test_onnx_models_give_the_outputs_of_pytorch(
 ) -> None:
     settings: SegmentationModelSettings = settings_factory(family)
     directory: Path = onnx_exports[family]
-    manifest: SegmentationExportManifest = SegmentationExportManifest.read(directory)
-    assert (manifest.backend, manifest.family, manifest.runtime, manifest.model) == (
+    exported_models: ExportedSegmentationModels = ExportedSegmentationModels.read(directory)
+    assert (exported_models.backend, exported_models.family, exported_models.runtime, exported_models.model) == (
         settings.backend,
         family.value,
         RuntimeKind.ONNX,
@@ -98,7 +98,7 @@ def test_triton_models_give_the_outputs_of_pytorch(
         settings, tmp_path, OnnxExportSettings(runtime=RuntimeKind.TRITON, triton_model_name_prefix="eomt")
     )
     server: InProcessTritonServer = InProcessTritonServer(
-        tmp_path / SegmentationExportManifest.TRITON_REPOSITORY_DIRECTORY, protocol, URL
+        tmp_path / ExportedSegmentationModels.TRITON_REPOSITORY_DIRECTORY, protocol, URL
     )
     monkeypatch.setitem(sys.modules, protocol.client_module, server.client_module())
     triton: SegmentationModelSettings = settings_of_export(settings, tmp_path, RuntimeKind.TRITON)

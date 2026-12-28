@@ -20,11 +20,11 @@ from ...checkpoint import SegmentationCheckpoint
 from ...family import CheckpointFamily
 from ...module import SegmentationModule
 from ...pixel_batch import PixelBatch
-from ..manifest import SegmentationExportManifest
+from ..models import ExportedSegmentationModels
 
 
 @dataclass(frozen=True, kw_only=True, eq=False)
-class CheckpointOnnxSource(OnnxCheckpointSource[SegmentationExportManifest]):
+class CheckpointOnnxSource(OnnxCheckpointSource[ExportedSegmentationModels]):
     """
     What ``SegmentationExporter`` exports of a checkpoint: one model, its configuration and its image processor.
 
@@ -151,7 +151,7 @@ class CheckpointOnnxSource(OnnxCheckpointSource[SegmentationExportManifest]):
         self.processor.save_pretrained(directory)
 
     @override
-    def manifest(self, runtime: RuntimeKind, model_names: Mapping[str, str]) -> SegmentationExportManifest:
+    def exported_models(self, runtime: RuntimeKind, model_names: Mapping[str, str]) -> ExportedSegmentationModels:
         """
         Record the family and the weights.
 
@@ -164,10 +164,10 @@ class CheckpointOnnxSource(OnnxCheckpointSource[SegmentationExportManifest]):
 
         Returns
         -------
-        SegmentationExportManifest
-            Manifest of the export.
+        ExportedSegmentationModels
+            Exported models.
         """
-        return SegmentationExportManifest(
+        return ExportedSegmentationModels(
             backend=self.backend,
             family=self.family.value,
             source_weights=self.source_weights,

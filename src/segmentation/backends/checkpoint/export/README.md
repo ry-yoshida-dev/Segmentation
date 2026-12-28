@@ -8,5 +8,5 @@ What `SegmentationExporter` writes for a checkpoint, and reads back when the exp
 
 | Component | Description |
 | --------- | ----------- |
-| [manifest.py](./manifest.py) | `SegmentationExportManifest`, the record of family, source weights and runtime next to an exported model. |
+| [models.py](./models.py) | `ExportedSegmentationModels`, the record of family, source weights and runtime next to an exported model. |
 | [onnx/](./onnx/README.md) | The parts of a checkpoint that go into an ONNX export. |
