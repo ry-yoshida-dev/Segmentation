@@ -48,6 +48,22 @@ class SegmentationModel(ABC):
         """
 
     @abstractmethod
+    def check_image_size(self, image_size: ImageSize) -> None:
+        """
+        Reject an image ``predict`` could not prepare, before anything is computed.
+
+        Parameters
+        ----------
+        image_size : ImageSize
+            Size of an image.
+
+        Raises
+        ------
+        ValueError
+            If the image is so elongated that its shorter side would vanish at the size of the input.
+        """
+
+    @abstractmethod
     def predict(
         self, images: Sequence[Image.Image] | Sequence[torch.Tensor], image_sizes: Sequence[ImageSize]
     ) -> Iterable[ImagePrediction]:

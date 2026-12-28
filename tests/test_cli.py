@@ -35,6 +35,10 @@ class HalvesModel(SegmentationModel):
     def device(self) -> torch.device:
         return torch.device("cpu")
 
+    def check_image_size(self, image_size: ImageSize) -> None:
+        if image_size.height == 1:
+            raise ValueError("too elongated")
+
     def predict(
         self, images: Sequence[Image.Image] | Sequence[torch.Tensor], image_sizes: Sequence[ImageSize]
     ) -> list[ImagePrediction]:
@@ -122,6 +126,24 @@ def test_panoptic_segments_are_written_as_a_map_and_a_list(tmp_path: Path) -> No
     }
     with Image.open(tmp_path / "out" / "a.png") as segment_map:
         assert np.asarray(segment_map)[0].tolist() == [1, 1, 1, 1, 2, 2, 2, 2]
+
+
+@pytest.mark.parametrize("batch_size", [1, 2, 10])
+def test_images_that_cannot_be_used_are_skipped_and_the_others_keep_their_results(
+    tmp_path: Path, batch_size: int
+) -> None:
+    write_images(tmp_path / "in", ["a.png", "d.png"])
+    Image.new("RGB", (900, 1)).save(tmp_path / "in" / "b.png")
+    (tmp_path / "in" / "c.png").write_bytes(b"broken")
+    Image.new("RGB", (16, 4)).save(tmp_path / "in" / "e.png")
+    output, warnings = run(
+        *(tmp_path / "in", "--preset", PRESET, "--output-directory", tmp_path / "out", "--batch-size", batch_size)
+    )
+    assert [Path(line.split(":")[0]).name for line in output.splitlines()] == ["a.png", "d.png", "e.png"]
+    assert "b.png: too elongated" in warnings
+    assert warnings.endswith("skipped 2 of 5 image files.\n")
+    assert sorted(path.name for path in (tmp_path / "out").glob("*.json")) == ["a.json", "d.json", "e.json"]
+    assert json.loads((tmp_path / "out" / "e.json").read_text(encoding="utf-8"))["width"] == 16
 
 
 def test_a_panoptic_model_writes_the_task_asked_for(tmp_path: Path) -> None:

@@ -11,7 +11,7 @@ from PIL import Image
 
 from ...results.raw import ImagePrediction, MaskPlacement, PixelPrediction
 from ...settings.model import SegmentationModelSettings
-from ..checkpoint import InputRow, RowOutputs, SegmentationCheckpoint
+from ..checkpoint import InputRow, PixelBatch, RowOutputs, SegmentationCheckpoint
 from ..model import SegmentationModel
 from .family import PixelClassificationFamily
 from .parameters import PixelClassificationParameters
@@ -88,6 +88,10 @@ class PixelClassificationModel(SegmentationModel):
             Where the images are resized and the predictions are left.
         """
         return self.checkpoint.runtime.tensor_device
+
+    @override
+    def check_image_size(self, image_size: ImageSize) -> None:
+        PixelBatch.check_image_size(self.checkpoint.processor, image_size)
 
     @override
     def predict(

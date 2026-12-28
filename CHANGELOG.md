@@ -10,6 +10,8 @@ the API.
 ### Added
 
 - `iter_segment_tensors` of every segmenter, which keeps the results of one image at a time on the device.
+- **Breaking** for own subclasses of `SegmentationModel`, which must implement it: `check_image_size` refuses an image too
+  elongated for the input.
 
 ### Changed
 
@@ -33,7 +35,9 @@ the API.
 - With `overlap_threshold` 1, panoptic masks that lose no pixel were dropped.
 - Decoding stays within its memory bound when the model input is larger than the image, and when masks are combined into
   class maps.
-- An image so elongated that its shorter side vanishes at the size of the input is named in a `ValueError`.
+- An image so elongated that its shorter side vanishes at the size of the input is named in a `ValueError`,
+  by `segment_tensors` before anything is computed. `segment-images` skips such an image like a broken file; it stopped
+  the run, losing the results of the images in the same mini-batch.
 
 ## [0.2.0] - 2026-12-28
 

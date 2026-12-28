@@ -135,6 +135,9 @@ def test_an_image_whose_shorter_side_vanishes_is_named(settings_factory: Setting
     model: SegmentationModel = SegmentationModelLoader.load(settings_factory(MaskClassificationFamily.EOMT))
     with pytest.raises(ValueError, match="1000x2 is too elongated"):
         PanopticSegmenter(model).segment(Image.new("RGB", (1000, 2)))
+    tensors: list[torch.Tensor] = [torch.zeros((3, *size), dtype=torch.uint8) for size in ((8, 8), (2, 1000))]
+    with pytest.raises(ValueError, match="1000x2 is too elongated"):
+        PanopticSegmenter(model).iter_segment_tensors(tensors)
 
 
 def test_class_maps_of_padded_inputs_cover_the_image_only(tmp_path: Path) -> None:

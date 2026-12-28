@@ -7,7 +7,15 @@ from pathlib import Path
 from typing import ClassVar, TextIO
 
 from hugging_face_account import HubSettings
-from image_container import HighBitDepth, ImageExtension, ImageFormat, ImageInput, ImageIterator
+from image_container import (
+    HighBitDepth,
+    ImageExtension,
+    ImageFormat,
+    ImageInput,
+    ImageIterator,
+    SkippedImageFile,
+)
+from image_tools import ImageSize
 from inference_engine import Device, Precision, RuntimeKind, RuntimeSettings
 from model_downloader import ModelDownloader, WeightsSettings
 from omegaconf import OmegaConf
@@ -120,7 +128,9 @@ class SegmentCommand:
                 is_unreadable_skipped=True,
                 warnings=warnings,
             )
-            results: Iterator[SemanticResult | InstanceResult | PanopticResult] = cls._results(model, task, images)
+            results: Iterator[SemanticResult | InstanceResult | PanopticResult] = cls._results(
+                model, task, cls._fitting_images(model, images, warnings)
+            )
         except (OSError, KeyError, TypeError, ValueError) as error:
             parser.error(str(error.args[0]) if error.args else repr(error))
         output_directory: Path = namespace.output_directory
@@ -266,6 +276,19 @@ class SegmentCommand:
         if max_instances is not None:
             options = replace(options, instance=replace(options.instance, max_instances=max_instances))
         return replace(settings, post_processing=options)
+
+    @staticmethod
+    def _fitting_images(model: SegmentationModel, images: ImageIterator, warnings: TextIO) -> Iterator[ImageInput]:
+        for image in images:
+            # One image the model cannot take among thousands is skipped like a broken file, which ``images`` skips.
+            try:
+                model.check_image_size(ImageSize(width=image.width, height=image.height))
+            except ValueError as error:
+                path: str = images.pending_paths.pop()
+                images.skipped.append(SkippedImageFile(path=path, reason=str(error)))
+                warnings.write(f"skipping {path}: {error}\n")
+                continue
+            yield image
 
     @staticmethod
     def _results(

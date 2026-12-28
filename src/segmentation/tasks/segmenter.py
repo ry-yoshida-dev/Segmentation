@@ -132,7 +132,8 @@ class Segmenter[OptionsT, TensorsT, ResultT](ABC):
         KeyError
             If ``post_processing`` names a class the model lacks.
         ValueError
-            If the image has a high bit depth, or ``post_processing`` names a class the task does not segment.
+            If the image has a high bit depth or is too elongated for the model, or ``post_processing`` names a
+            class the task does not segment.
         """
         return self.segment_images([image], post_processing)[0]
 
@@ -157,7 +158,8 @@ class Segmenter[OptionsT, TensorsT, ResultT](ABC):
         KeyError
             If ``post_processing`` names a class the model lacks.
         ValueError
-            If an image has a high bit depth, or ``post_processing`` names a class the task does not segment.
+            If an image has a high bit depth or is too elongated for the model, or ``post_processing`` names a
+            class the task does not segment.
         """
         return list(self.iter_segment_images(images, post_processing))
 
@@ -186,8 +188,8 @@ class Segmenter[OptionsT, TensorsT, ResultT](ABC):
         KeyError
             If ``post_processing`` names a class the model lacks; raised at the call.
         ValueError
-            If ``post_processing`` names a class the task does not segment; raised at the call. High-bit-depth images
-            raise it while iterating.
+            If ``post_processing`` names a class the task does not segment; raised at the call. Images
+            of a high bit depth or too elongated for the model raise it while iterating.
         """
         options: OptionsT = self._checked_options(post_processing)
         return self._iter_results(images, options)
@@ -219,8 +221,9 @@ class Segmenter[OptionsT, TensorsT, ResultT](ABC):
         KeyError
             If ``post_processing`` names a class the model lacks.
         ValueError
-            If an image is not a ``uint8`` tensor of shape (3, H, W) on the device of the others, or
-            ``post_processing`` names a class the task does not segment.
+            If an image is not a ``uint8`` tensor of shape (3, H, W) on the device of the others or is too elongated
+            for the model, or ``post_processing`` names a class the task does not segment; raised before any
+            computation.
         """
         return list(self.iter_segment_tensors(images, post_processing))
 
@@ -249,17 +252,21 @@ class Segmenter[OptionsT, TensorsT, ResultT](ABC):
         KeyError
             If ``post_processing`` names a class the model lacks; raised at the call.
         ValueError
-            If an image is not a ``uint8`` tensor of shape (3, H, W) on the device of the others, or
-            ``post_processing`` names a class the task does not segment; raised at the call.
+            If an image is not a ``uint8`` tensor of shape (3, H, W) on the device of the others or is too elongated
+            for the model, or ``post_processing`` names a class the task does not segment; raised at the call.
         """
         tensors: list[torch.Tensor] = self._checked_tensors(images)
         options: OptionsT = self._checked_options(post_processing)
+        image_sizes: list[ImageSize] = [ImageSize(width=tensor.shape[2], height=tensor.shape[1]) for tensor in tensors]
+        for image_size in set(image_sizes):
+            self.model.check_image_size(image_size)
+        batch_size: int = self.model.settings.execution.batch_size
         return (
             self._decode(prediction, options)
-            for mini_batch in batched(tensors, self.model.settings.execution.batch_size)
-            for prediction in self.model.predict(
-                mini_batch, [ImageSize(width=tensor.shape[2], height=tensor.shape[1]) for tensor in mini_batch]
+            for mini_batch, mini_batch_sizes in zip(
+                batched(tensors, batch_size), batched(image_sizes, batch_size), strict=True
             )
+            for prediction in self.model.predict(mini_batch, mini_batch_sizes)
         )
 
     def _checked_options(self, post_processing: OptionsT | None) -> OptionsT:

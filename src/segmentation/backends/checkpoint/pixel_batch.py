@@ -112,7 +112,7 @@ class PixelBatch:
         image_size: ImageSize,
         device: torch.device,
     ) -> "PixelBatch":
-        cls._check_resizable(processor, image_size)
+        cls.check_image_size(processor, image_size)
         features: Mapping[str, object] = processor(
             images=cast(ImageInput, [images[index] for index in indices]), return_tensors="pt", device=device
         )
@@ -150,7 +150,22 @@ class PixelBatch:
         )
 
     @staticmethod
-    def _check_resizable(processor: BaseImageProcessor, image_size: ImageSize) -> None:
+    def check_image_size(processor: BaseImageProcessor, image_size: ImageSize) -> None:
+        """
+        Reject an image a processor cannot resize.
+
+        Parameters
+        ----------
+        processor : BaseImageProcessor
+            Image processor of the checkpoint.
+        image_size : ImageSize
+            Size of the image.
+
+        Raises
+        ------
+        ValueError
+            If the image is so elongated that its shorter side would vanish at the size of the input.
+        """
         size: Mapping[str, int | None] = cast(Mapping[str, int | None], processor.to_dict().get("size") or {})
         shortest_edge: int | None = size.get("shortest_edge")
         longest_edge: int | None = size.get("longest_edge")
