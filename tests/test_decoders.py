@@ -1,0 +1,122 @@
+import numpy as np
+import pytest
+import torch
+from image_tools import ImageSize
+from segmentation_format import CityscapesClass
+
+from segmentation import (
+    InstancePostProcessing,
+    InstanceResult,
+    PanopticPostProcessing,
+    PanopticResult,
+)
+from segmentation.postprocessing import InstanceDecoder, PanopticDecoder
+from segmentation.results.raw import MaskPlacement, PixelPrediction, QueryPrediction
+from segmentation.utils import MapSlicer
+
+SIZE: ImageSize = ImageSize(width=8, height=4)
+
+
+def prediction(rows: list[tuple[int, float, slice]], *, is_mask_scored: bool = True) -> QueryPrediction:
+    """
+    One mask per row: its class, class score and columns.
+    """
+    class_scores: torch.Tensor = torch.zeros((len(rows), len(CityscapesClass)))
+    mask_logits: torch.Tensor = torch.full((len(rows), SIZE.height, SIZE.width), -10.0)
+    for row, (class_index, score, columns) in enumerate(rows):
+        class_scores[row, class_index] = score
+        mask_logits[row, :, columns] = 10.0
+    return QueryPrediction(
+        class_scores=class_scores,
+        no_object_scores=torch.zeros(len(rows)),
+        mask_logits=mask_logits,
+        is_mask_scored=is_mask_scored,
+        placement=MaskPlacement(image_size=SIZE),
+    )
+
+
+def test_masks_of_one_stuff_class_are_joined_and_those_of_things_are_not() -> None:
+    result: PanopticResult = PanopticDecoder.decode(
+        prediction(
+            [
+                (CityscapesClass.SKY, 0.9, slice(0, 2)),
+                (CityscapesClass.CAR, 0.95, slice(2, 4)),
+                (CityscapesClass.SKY, 0.99, slice(4, 6)),
+                (CityscapesClass.CAR, 0.85, slice(6, 8)),
+            ]
+        ),
+        CityscapesClass,
+        PanopticPostProcessing(),
+    ).to_result()
+    assert result.class_names == ("sky", "car", "car")
+    assert result.segment_map[0].tolist() == [0, 0, 1, 1, 0, 0, 2, 2]
+    np.testing.assert_allclose(result.confidences, [0.9, 0.95, 0.85], atol=1e-6)
+
+
+def test_a_mask_that_loses_most_of_its_pixels_is_dropped() -> None:
+    result: PanopticResult = PanopticDecoder.decode(
+        prediction([(CityscapesClass.CAR, 0.95, slice(0, 6)), (CityscapesClass.BUS, 0.9, slice(1, 7))]),
+        CityscapesClass,
+        PanopticPostProcessing(),
+    ).to_result()
+    assert result.class_names == ("car",)
+    assert result.segment_map[0].tolist() == [0] * 6 + [PanopticResult.NO_SEGMENT] * 2
+
+
+def test_masks_of_no_object_give_an_empty_result() -> None:
+    masks: QueryPrediction = prediction([(CityscapesClass.CAR, 0.4, slice(0, 4))])
+    assert len(PanopticDecoder.decode(masks, CityscapesClass, PanopticPostProcessing()).to_result()) == 0
+    assert len(InstanceDecoder.decode(masks, CityscapesClass, InstancePostProcessing()).to_result()) == 0
+
+
+def test_one_mask_may_be_two_instances_and_stuff_is_none() -> None:
+    masks: QueryPrediction = prediction([(CityscapesClass.CAR, 0.6, slice(0, 4)), (CityscapesClass.SKY, 0.9, slice(8))])
+    masks.class_scores[0, CityscapesClass.TRUCK] = 0.7
+    result: InstanceResult = InstanceDecoder.decode(masks, CityscapesClass, InstancePostProcessing()).to_result()
+    assert result.class_names == ("truck", "car")
+    np.testing.assert_array_equal(result.masks[0], result.masks[1])
+    limited: InstanceResult = InstanceDecoder.decode(
+        masks, CityscapesClass, InstancePostProcessing(max_instances=1)
+    ).to_result()
+    assert limited.class_names == ("truck",)
+
+
+def test_empty_masks_are_no_instances() -> None:
+    masks: QueryPrediction = prediction([(CityscapesClass.CAR, 0.9, slice(0, 0))], is_mask_scored=False)
+    assert len(InstanceDecoder.decode(masks, CityscapesClass, InstancePostProcessing()).to_result()) == 0
+
+
+def test_padding_is_cut_off() -> None:
+    placement: MaskPlacement = MaskPlacement(
+        image_size=ImageSize(width=8, height=4),
+        input_size=ImageSize(width=8, height=8),
+        content_size=ImageSize(width=8, height=4),
+    )
+    maps: torch.Tensor = torch.zeros((1, 8, 8))
+    maps[:, 4:] = 100.0
+    assert placement.to_image(maps).shape == (1, 4, 8)
+    assert float(placement.to_image(maps).max()) == 0.0
+    with pytest.raises(ValueError, match="must lie within"):
+        MaskPlacement(image_size=SIZE, input_size=SIZE, content_size=ImageSize(width=9, height=4))
+
+
+def test_slices_cover_every_map_within_the_maximum() -> None:
+    size: ImageSize = ImageSize(width=3840, height=2160)
+    slices: list[slice] = MapSlicer.slices(150, size)
+    covered: list[int] = [index for part in slices for index in range(150)[part]]
+    assert covered == list(range(150))
+    assert max(len(range(150)[part]) for part in slices) * 3840 * 2160 <= MapSlicer.MAXIMUM_VALUES
+    assert len(MapSlicer.slices(2, ImageSize(width=20_000, height=20_000))) == 2
+
+
+def test_malformed_predictions_are_refused() -> None:
+    with pytest.raises(ValueError, match="class_maps"):
+        PixelPrediction(class_maps=torch.zeros((0, 2, 2)), is_softmax_scored=True, image_size=SIZE)
+    with pytest.raises(ValueError, match="must agree"):
+        QueryPrediction(
+            class_scores=torch.zeros((2, 3)),
+            no_object_scores=torch.zeros(3),
+            mask_logits=torch.zeros((2, 4, 4)),
+            is_mask_scored=True,
+            placement=MaskPlacement(image_size=SIZE),
+        )

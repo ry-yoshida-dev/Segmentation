@@ -1,0 +1,50 @@
+model:
+  backend: mask_classification
+  parameters:
+    family: eomt_dinov3
+    stuff_class_names: []
+  weights:
+    name: eomt-dinov3-coco-panoptic-base-640
+    license: null
+    revision: null
+    is_pickle_allowed: false
+  task: panoptic
+  dataset_class_set: coco_panoptic
+  execution:
+    device: auto
+    precision: float32
+    batch_size: 8
+    runtime: pytorch
+    onnx_runtime:
+      accelerator: auto
+      tensorrt:
+        is_fp16_enabled: false
+        is_bf16_enabled: false
+        engine_cache_directory: null
+        timing_cache_directory: null
+        max_workspace_bytes: null
+        builder_optimization_level: 3
+      cuda:
+        memory_limit_bytes: null
+        arena_extend_strategy: next_power_of_two
+        convolution_algorithm_search: exhaustive
+        is_tf32_enabled: true
+      coreml:
+        compute_units: all
+        model_format: ml_program
+        specialization_strategy: default
+        is_low_precision_gpu_accumulation_allowed: false
+        model_cache_directory: null
+    triton_url: localhost:8000
+    triton_protocol: http
+  post_processing:
+    semantic:
+      score_threshold: 0.0
+    instance:
+      confidence_threshold: 0.5
+      max_instances: 100
+      class_names: []
+    panoptic:
+      confidence_threshold: 0.8
+      mask_threshold: 0.5
+      overlap_threshold: 0.8

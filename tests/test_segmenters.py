@@ -1,0 +1,163 @@
+import dataclasses
+from collections.abc import Sequence
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+from conftest import FAMILIES, SettingsFactory, load_id2label, random_images, settings_of
+from inference_engine import Device
+from PIL import Image
+from tiny_checkpoints import INPUT_SIZE, Family, save_checkpoint
+
+from segmentation import (
+    InstancePostProcessing,
+    InstanceResult,
+    InstanceSegmenter,
+    PanopticResult,
+    PanopticSegmenter,
+    SegmentationModel,
+    SegmentationModelLoader,
+    SegmentationModelSettings,
+    SegmentationTask,
+    SemanticResult,
+    SemanticSegmenter,
+)
+from segmentation.backends.mask_classification import MaskClassificationFamily
+from segmentation.backends.pixel_classification import PixelClassificationFamily
+
+type Result = SemanticResult | InstanceResult | PanopticResult
+type AnySegmenter = SemanticSegmenter | InstanceSegmenter | PanopticSegmenter
+
+
+def segmenters_of(model: SegmentationModel) -> list[AnySegmenter]:
+    segmenters: dict[SegmentationTask, type[AnySegmenter]] = {
+        SegmentationTask.SEMANTIC: SemanticSegmenter,
+        SegmentationTask.INSTANCE: InstanceSegmenter,
+        SegmentationTask.PANOPTIC: PanopticSegmenter,
+    }
+    return [segmenters[task](model) for task in sorted(model.settings.task.provided_tasks)]
+
+
+def assert_same(results: Sequence[Result], expected: Sequence[Result], tolerance: float) -> None:
+    for result, reference in zip(results, expected, strict=True):
+        assert result.image_size == reference.image_size
+        if isinstance(result, SemanticResult) and isinstance(reference, SemanticResult):
+            assert (result.class_map == reference.class_map).mean() > 1 - 100 * tolerance
+            np.testing.assert_allclose(result.scores, reference.scores, atol=tolerance)
+            continue
+        assert not isinstance(result, SemanticResult)
+        assert not isinstance(reference, SemanticResult)
+        assert result.class_names == reference.class_names
+        np.testing.assert_allclose(result.confidences, reference.confidences, atol=tolerance)
+        if isinstance(result, InstanceResult) and isinstance(reference, InstanceResult):
+            assert (result.masks == reference.masks).mean() > 1 - 100 * tolerance
+        if isinstance(result, PanopticResult) and isinstance(reference, PanopticResult):
+            assert (result.segment_map == reference.segment_map).mean() > 1 - 100 * tolerance
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+def test_every_family_segments_images_of_any_size_in_every_task_it_has(
+    settings_factory: SettingsFactory, family: Family
+) -> None:
+    images: list[Image.Image] = random_images()
+    model: SegmentationModel = SegmentationModelLoader.load(settings_factory(family))
+    for segmenter in segmenters_of(model):
+        results: list[Result] = list(segmenter.segment_images(images))
+        assert [(result.image_size.width, result.image_size.height) for result in results] == [
+            image.size for image in images
+        ]
+        alone: list[Result] = [segmenter.segment(image) for image in images]
+        assert_same(results, alone, 1e-4)
+        assert any(isinstance(result, SemanticResult) or len(result) > 0 for result in results)
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+@pytest.mark.parametrize("device", [Device.CPU, Device.MPS, Device.CUDA])
+def test_tensors_on_a_device_give_the_results_of_images(
+    settings_factory: SettingsFactory, family: Family, device: Device
+) -> None:
+    if (device is Device.MPS and not torch.backends.mps.is_available()) or (
+        device is Device.CUDA and not torch.cuda.is_available()
+    ):
+        pytest.skip(f"no {device}")
+    settings: SegmentationModelSettings = settings_factory(family)
+    settings = dataclasses.replace(settings, execution=dataclasses.replace(settings.execution, device=device))
+    images: list[Image.Image] = random_images()
+    tensors: list[torch.Tensor] = [
+        torch.from_numpy(np.array(image)).permute(2, 0, 1).to(torch.device(device)) for image in images
+    ]
+    for segmenter in segmenters_of(SegmentationModelLoader.load(settings)):
+        on_device: list[Result] = [result.to_result() for result in segmenter.segment_tensors(tensors)]
+        assert_same(on_device, list(segmenter.segment_images(images)), 1e-4)
+
+
+def test_windows_of_wide_and_tall_images_are_joined(tmp_path: Path) -> None:
+    family: MaskClassificationFamily = MaskClassificationFamily.EOMT
+    directory: Path = save_checkpoint(family, load_id2label("cityscapes"), tmp_path / "split", is_split=True)
+    settings: SegmentationModelSettings = dataclasses.replace(
+        settings_of(family, directory), task=SegmentationTask.SEMANTIC
+    )
+    segmenter: SemanticSegmenter = SemanticSegmenter(SegmentationModelLoader.load(settings))
+    generator: np.random.Generator = np.random.default_rng(0)
+    images: list[Image.Image] = [
+        Image.fromarray(generator.integers(0, 256, (height, width, 3), dtype=np.uint8))
+        for height, width in ((64, 200), (150, 64), (INPUT_SIZE, INPUT_SIZE))
+    ]
+    together: list[SemanticResult] = segmenter.segment_images(images)
+    assert_same(together, [segmenter.segment(image) for image in images], 1e-4)
+    assert all((result.class_map != SemanticResult.NO_CLASS).all() for result in together)
+    with pytest.raises(ValueError, match="splits images into windows"):
+        SegmentationModelLoader.load(dataclasses.replace(settings, task=SegmentationTask.PANOPTIC))
+
+
+def test_a_segmenter_needs_a_model_trained_for_its_task(settings_factory: SettingsFactory) -> None:
+    pixels: SegmentationModel = SegmentationModelLoader.load(settings_factory(PixelClassificationFamily.SEGFORMER))
+    with pytest.raises(ValueError, match="trained for semantic segmentation, not panoptic"):
+        PanopticSegmenter(pixels)
+    objects: SegmentationModel = SegmentationModelLoader.load(settings_factory(MaskClassificationFamily.RF_DETR))
+    with pytest.raises(ValueError, match="trained for instance segmentation, not semantic"):
+        SemanticSegmenter(objects)
+
+
+def test_classes_to_find_are_checked_at_the_call(settings_factory: SettingsFactory) -> None:
+    segmenter: InstanceSegmenter = InstanceSegmenter(
+        SegmentationModelLoader.load(settings_factory(MaskClassificationFamily.EOMT))
+    )
+    image: Image.Image = random_images()[0]
+    result: InstanceResult = segmenter.segment(
+        image, InstancePostProcessing(confidence_threshold=0.0, class_names=("person", "car"))
+    )
+    assert set(result.class_names) <= {"person", "car"}
+    assert len(result) > 0
+    with pytest.raises(KeyError, match="unicorn"):
+        segmenter.iter_segment_images([image], InstancePostProcessing(class_names=("unicorn",)))
+    with pytest.raises(ValueError, match="stuff has no instances"):
+        segmenter.iter_segment_images([image], InstancePostProcessing(class_names=("sky",)))
+
+
+def test_no_images_give_no_results(settings_factory: SettingsFactory) -> None:
+    segmenter: SemanticSegmenter = SemanticSegmenter(
+        SegmentationModelLoader.load(settings_factory(PixelClassificationFamily.SEGFORMER))
+    )
+    assert segmenter.segment_images([]) == []
+    assert segmenter.segment_tensors([]) == []
+
+
+@pytest.mark.parametrize(
+    ("tensors", "message"),
+    [
+        (torch.zeros((3, 8, 8), dtype=torch.uint8), "batch tensor"),
+        ([torch.zeros((1, 8, 8), dtype=torch.uint8)], "shape"),
+        ([torch.zeros((3, 8, 8))], "uint8"),
+        ([torch.zeros((3, 8, 8), dtype=torch.uint8), torch.zeros((3, 8, 8), dtype=torch.uint8, device="meta")], "one"),
+    ],
+)
+def test_invalid_tensors_are_refused(
+    settings_factory: SettingsFactory, tensors: torch.Tensor | list[torch.Tensor], message: str
+) -> None:
+    segmenter: SemanticSegmenter = SemanticSegmenter(
+        SegmentationModelLoader.load(settings_factory(PixelClassificationFamily.SEGFORMER))
+    )
+    with pytest.raises(ValueError, match=message):
+        segmenter.segment_tensors(tensors)

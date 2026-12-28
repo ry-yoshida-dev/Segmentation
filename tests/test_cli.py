@@ -1,0 +1,203 @@
+import io
+import json
+from collections.abc import Sequence
+from pathlib import Path
+from typing import ClassVar
+
+import numpy as np
+import pytest
+import torch
+from array_type import BoolArray
+from hugging_face_account import HubSettings
+from image_tools import ImageSize
+from license_kit import UNDECLARED_LICENSE
+from model_downloader import ModelDownloader
+from PIL import Image
+from segmentation_format import CocoPanopticClass
+
+from segmentation import SegmentationModel, SegmentationModelLoader, SegmentationModelSettings
+from segmentation.cli import SegmentCommand
+from segmentation.cli.run_length_encoder import RunLengthEncoder
+from segmentation.results.raw import ImagePrediction, MaskPlacement, QueryPrediction
+
+PRESET: str = "mask_classification/eomt/coco_panoptic_small_640"
+
+
+class HalvesModel(SegmentationModel):
+    """
+    Finds a person in the left half of every image and sky in the right one.
+    """
+
+    received_settings: ClassVar[list[SegmentationModelSettings]] = []
+    received_downloaders: ClassVar[list[ModelDownloader | None]] = []
+
+    @property
+    def device(self) -> torch.device:
+        return torch.device("cpu")
+
+    def predict(
+        self, images: Sequence[Image.Image] | Sequence[torch.Tensor], image_sizes: Sequence[ImageSize]
+    ) -> list[ImagePrediction]:
+        class_scores: torch.Tensor = torch.zeros((2, len(CocoPanopticClass)))
+        class_scores[0, CocoPanopticClass.PERSON] = 1.0
+        class_scores[1, CocoPanopticClass.SKY_OTHER_MERGED] = 0.875
+        mask_logits: torch.Tensor = torch.full((2, 4, 8), -30.0)
+        mask_logits[0, :, :4] = 30.0
+        mask_logits[1, :, 4:] = 30.0
+        return [
+            QueryPrediction(
+                class_scores=class_scores,
+                no_object_scores=torch.zeros(2),
+                mask_logits=mask_logits,
+                is_mask_scored=True,
+                placement=MaskPlacement(image_size=size),
+            )
+            for size in image_sizes
+        ]
+
+
+@pytest.fixture(autouse=True)
+def halves_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    HalvesModel.received_settings = []
+    HalvesModel.received_downloaders = []
+
+    def load(settings: SegmentationModelSettings, model_downloader: ModelDownloader | None = None) -> HalvesModel:
+        HalvesModel.received_settings.append(settings)
+        HalvesModel.received_downloaders.append(model_downloader)
+        return HalvesModel(settings=settings, class_set=CocoPanopticClass, license=UNDECLARED_LICENSE)
+
+    monkeypatch.setattr(SegmentationModelLoader, "load", load)
+
+
+def write_images(directory: Path, names: Sequence[str]) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        Image.new("RGB", (8, 4)).save(directory / name)
+
+
+def run(*arguments: object) -> tuple[str, str]:
+    output: io.StringIO = io.StringIO()
+    warnings: io.StringIO = io.StringIO()
+    SegmentCommand.run([str(argument) for argument in arguments], output, warnings)
+    return output.getvalue(), warnings.getvalue()
+
+
+def test_list_presets() -> None:
+    output, _ = run("--list-presets")
+    assert PRESET in output.splitlines()
+
+
+def test_panoptic_segments_are_written_as_a_map_and_a_list(tmp_path: Path) -> None:
+    write_images(tmp_path / "in", ["a.png", "b.jpg"])
+    output, warnings = run(tmp_path / "in", "--preset", PRESET, "--output-directory", tmp_path / "out")
+    assert warnings == ""
+    assert output.splitlines()[0].endswith("a.png: 2 segments (1 person, 1 sky other merged)")
+    document: object = json.loads((tmp_path / "out" / "a.json").read_text(encoding="utf-8"))
+    assert document == {
+        "image": str(tmp_path / "in" / "a.png"),
+        "width": 8,
+        "height": 4,
+        "task": "panoptic",
+        "class_set": "coco_panoptic",
+        "segments": [
+            {
+                "id": 1,
+                "class_name": "person",
+                "class_index": 0,
+                "category_id": 1,
+                "is_thing": True,
+                "confidence": 1.0,
+                "area": 16,
+            },
+            {
+                "id": 2,
+                "class_name": "sky other merged",
+                "class_index": CocoPanopticClass.SKY_OTHER_MERGED.value,
+                "category_id": 187,
+                "is_thing": False,
+                "confidence": 0.875,
+                "area": 16,
+            },
+        ],
+    }
+    with Image.open(tmp_path / "out" / "a.png") as segment_map:
+        assert np.asarray(segment_map)[0].tolist() == [1, 1, 1, 1, 2, 2, 2, 2]
+
+
+def test_a_panoptic_model_writes_the_task_asked_for(tmp_path: Path) -> None:
+    write_images(tmp_path, ["a.png"])
+    arguments: list[object] = [tmp_path / "a.png", "--preset", PRESET, "--output-directory", tmp_path / "out"]
+    output, _ = run(*arguments, "--task", "semantic")
+    assert output.endswith("a.png: 2 classes (person, sky other merged)\n")
+    with Image.open(tmp_path / "out" / "a.png") as class_map:
+        assert set(np.asarray(class_map).ravel().tolist()) == {1, CocoPanopticClass.SKY_OTHER_MERGED.value + 1}
+    output, _ = run(*arguments, "--task", "instance", "--classes", "person", "--max-instances", "5")
+    assert output.endswith("a.png: 1 instances (1 person)\n")
+    document: object = json.loads((tmp_path / "out" / "a.json").read_text(encoding="utf-8"))
+    assert isinstance(document, dict)
+    assert document["instances"][0]["box_xyxy"] == [0.0, 0.0, 4.0, 4.0]
+    assert document["instances"][0]["mask"] == {"size": [4, 8], "counts": [0, 16, 16]}
+
+
+def test_hub_options_and_overrides_reach_the_loader(tmp_path: Path) -> None:
+    write_images(tmp_path, ["a.png"])
+    run(
+        *(tmp_path / "a.png", "--preset", PRESET, "--output-directory", tmp_path / "out"),
+        *("--offline", "--hub-cache-directory", tmp_path / "cache", "--batch-size", "2"),
+        *("--confidence-threshold", "0.3"),
+    )
+    assert HalvesModel.received_downloaders == [
+        ModelDownloader(hub_settings=HubSettings(cache_directory=str(tmp_path / "cache"), is_offline=True))
+    ]
+    (settings,) = HalvesModel.received_settings
+    assert settings.execution.batch_size == 2
+    assert settings.post_processing.panoptic.confidence_threshold == 0.3
+
+
+def test_weights_are_described_by_options(tmp_path: Path) -> None:
+    write_images(tmp_path, ["a.png"])
+    run(
+        *(tmp_path / "a.png", "--output-directory", tmp_path / "out", "--weights", "someone/model"),
+        *("--backend", "mask_classification", "--parameters", "family=eomt", "stuff_class_names=[sky]"),
+        *("--trained-task", "panoptic"),
+    )
+    (settings,) = HalvesModel.received_settings
+    assert settings.weights.name == "someone/model"
+    assert settings.dataset_class_set is None
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ([], "exactly one of"),
+        (["--preset", "unknown"], "unknown"),
+        (["--weights", "x"], "needs --backend"),
+        (["--preset", PRESET, "--backend", "mask_classification"], "only apply to --weights"),
+        (["--preset", PRESET, "--task", "semantic", "--confidence-threshold", "0.5"], "does not apply"),
+        (["--preset", PRESET, "--classes", "person"], "do not apply to panoptic"),
+        (["--preset", PRESET, "--task", "instance", "--classes", "unicorn"], "unicorn"),
+        (["--preset", "mask_classification/rf_detr/coco_instance_nano", "--task", "panoptic"], "trained for instance"),
+    ],
+)
+def test_invalid_arguments_are_reported_before_anything_is_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], options: list[str], message: str
+) -> None:
+    write_images(tmp_path, ["a.png"])
+    with pytest.raises(SystemExit):
+        run(tmp_path / "a.png", "--output-directory", tmp_path / "out", *options)
+    assert message in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_run_lengths_restore_the_mask(seed: int) -> None:
+    mask: BoolArray = np.random.default_rng(seed).random((5, 7)) < 0.5
+    encoded: dict[str, list[int]] = RunLengthEncoder.encode(mask)
+    values: BoolArray = np.arange(len(encoded["counts"])) % 2 == 1
+    np.testing.assert_array_equal(np.repeat(values, encoded["counts"]).reshape((5, 7), order="F"), mask)
+    assert encoded["size"] == [5, 7]
+
+
+def test_full_and_empty_masks_are_encoded() -> None:
+    assert RunLengthEncoder.encode(np.ones((2, 3), dtype=np.bool_))["counts"] == [0, 6]
+    assert RunLengthEncoder.encode(np.zeros((2, 3), dtype=np.bool_))["counts"] == [6]

@@ -1,0 +1,359 @@
+"""
+Mask2Former checkpoints with a Swin Transformer backbone, converted to ``transformers`` from the model zoo of the
+original repository.
+
+The code is under MIT, but ``MODEL_ZOO.md`` puts "all models available for download" under CC BY-NC 4.0; the model cards
+only say ``license: other``. Backbone: Swin Transformer trained on ImageNet-1K, or on ImageNet-21K for those the model
+zoo marks IN21k, which are the large ones here. Those named ``base`` are the ones without this mark,
+since those with it are published under names of their own.
+
+Pinned to the commits read in December 2026, with the files ``from_pretrained`` reads; the digest of
+``model.safetensors`` is the Hub's LFS object id, those of the other files the sha256 of the downloaded files.
+"""
+
+from license_kit import DatasetTerms, License, WorkOrigin
+from model_downloader import ModelWeights, SnapshotFile, TransformersFile, TransformersWeightsFactory
+
+_WEIGHTS_FACTORY: TransformersWeightsFactory = TransformersWeightsFactory(
+    owner="facebook",
+    origin=WorkOrigin(
+        authors="Bowen Cheng et al., Facebook AI Research",
+        project_url="https://github.com/facebookresearch/Mask2Former",
+        paper_url="https://arxiv.org/abs/2112.01527",
+    ),
+    weights_license=License.CC_BY_NC_4_0,
+)
+
+MASK2FORMER_WEIGHTS: tuple[ModelWeights, ...] = (
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-tiny-coco-instance",
+        "22c4a2f15dc88149b8b8d9f4d42c54431fbd66f6",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="3550e8b21381d082c4d12b06a4b7c5f0f4a530125eee4c5f264b1e5f43dfab80",
+                size_bytes=189998168,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="86e17340334de554d19f0ed176ca97ada069b72a40dfc880db6d07043e9a56ec",
+                size_bytes=79763,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="e2ee60db2b38023f11dbbf473cdcb5da600c9ed7ba8c2c2b7de99be59b52ae3b",
+                size_bytes=537,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_1K, DatasetTerms.COCO),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-small-coco-instance",
+        "1b7ac418a0f3cb5edfc5037e488d53587b8bb76b",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="4ad6f6fb26ce45013272f17fc2482399db3899e491d85b5d4b398387a91a52ac",
+                size_bytes=275534008,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="d92fd8e595cb9369780ee09c350351b36f10b86f109a73a59b3db6377056315d",
+                size_bytes=79764,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="e2ee60db2b38023f11dbbf473cdcb5da600c9ed7ba8c2c2b7de99be59b52ae3b",
+                size_bytes=537,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_1K, DatasetTerms.COCO),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-base-coco-instance",
+        "e3169bb2cdc9a0d47c3582a19a757854e3fe82e3",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="95740431178f0684d8264468b3450d1237a9dcd8d812149c0edf8bbf1dce59b0",
+                size_bytes=431713360,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="408f04e60883a25d4e58371d98d6dbc2f6fcc235d9a0dc9253bc75adf423884d",
+                size_bytes=6698,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="e2ee60db2b38023f11dbbf473cdcb5da600c9ed7ba8c2c2b7de99be59b52ae3b",
+                size_bytes=537,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_1K, DatasetTerms.COCO),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-large-coco-instance",
+        "d8f2bced294e26108e73d48bb7a7094c9bc7c71d",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="b49f0f6fae52be4499cfcb1ac60d97a88a742244a8f1ff219518aee9fc9b46db",
+                size_bytes=866184616,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="79d88fabd8446c08683fc8595f4e22bfe61df14c0899293a5ca751d4372f36ea",
+                size_bytes=79768,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="e2ee60db2b38023f11dbbf473cdcb5da600c9ed7ba8c2c2b7de99be59b52ae3b",
+                size_bytes=537,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_21K, DatasetTerms.COCO),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-tiny-coco-panoptic",
+        "df6b1142ff50c3276559d9d78f35f6a579c75a77",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="8e154c4f946f4fad9aa511a7d706c89c4254cc6eee28fd932e52c32394c5a29f",
+                size_bytes=190052872,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="c638e5e4aeada33f37287509785306277cb6b60998cdd9dd13e9df7f0aa90055",
+                size_bytes=82185,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="c25764d27c09d4cd2dcb0100f54221c00c7169446425cc70b2b40481157c3e5c",
+                size_bytes=538,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_1K, DatasetTerms.COCO),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-small-coco-panoptic",
+        "823b60a9dddf1829580505654f6a00b306a65381",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="8ffb6e0fe0943308fe84db7ad6b67115379a83cf380b6dc48035c01378421b61",
+                size_bytes=275588704,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="67a0c958aa224132cfe4d744c4ce6bfa1cc9aeae7d8d8682eb0bb3bd1489aa44",
+                size_bytes=82186,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="c25764d27c09d4cd2dcb0100f54221c00c7169446425cc70b2b40481157c3e5c",
+                size_bytes=538,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_1K, DatasetTerms.COCO),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-base-coco-panoptic",
+        "8351ef9576a965d65196da91a5015dcaf6c6b5d2",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="a80a6dde34d8a4bc6a46c0cba2f1f2439975007750abd8df8141e11831fa54f7",
+                size_bytes=431768064,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="9c1ead3fd1060fbbf30a48b05b0f5b3abd2aed615e99351bc4c6a4a8d9cc1ce0",
+                size_bytes=9120,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="c25764d27c09d4cd2dcb0100f54221c00c7169446425cc70b2b40481157c3e5c",
+                size_bytes=538,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_1K, DatasetTerms.COCO),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-large-ade-panoptic",
+        "ae53ed7ab37f8ea74f23d0e4f8c3d83c184a0caa",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="959905d66e497b8246308f00c4a72dd9e59d3f41e048c2bd0a0b0d5677dfc249",
+                size_bytes=866256864,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="156dfe39a460c7b6e101244fee6d22e7d41746766944f607d296a7f498035eeb",
+                size_bytes=82540,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="d5304644f28d4e7316aa528bf19a044155193382dd4d94769d283dc96e947899",
+                size_bytes=538,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_21K, DatasetTerms.ADE20K),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-large-cityscapes-panoptic",
+        "544d76fe93971ee046dacae19b6d4f6ecb5d9088",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="19a0c004e3e83fbff3c09af5958dc989af740a6f5ee2ba3ee5e5a421b9194ae5",
+                size_bytes=866121664,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="5b469ba6b4a6a7bdd2de0c7efefdd45c27a06705e675fe71d1d5f973afaf0d82",
+                size_bytes=77336,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="98ca5faae0c936507c0e6888d85a08ae8ed2e96a853787275e125c63a212e9b0",
+                size_bytes=537,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_21K, DatasetTerms.CITYSCAPES),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-small-ade-semantic",
+        "717a6bb84e96b508536efed40a8718b6a45cd87c",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="2533310a1e902580a79e575814f1fa04078a99e2321b9bda7afd4f22bba49189",
+                size_bytes=275606248,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="57ff30efb40489e83a698297f8419841b91534d00ae05ef31c31aee3de11e86d",
+                size_bytes=82536,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="2cc071ffa594ec111c765acfcf18e279ef61f0ac09f493fb331704d4b6220e3c",
+                size_bytes=538,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_1K, DatasetTerms.ADE20K),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-base-ade-semantic",
+        "23a817b665ef6eb6943f7e3bfa3355b6e9ee6995",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="09e2ba3efa9f18fa6a313c88ef7d862fc15da10ddb4bbc034df54160089e130e",
+                size_bytes=431785608,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="b0293aab618018e3f9594f8122ae5809edbe725645d1c826010f19d88160c685",
+                size_bytes=9470,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="d5304644f28d4e7316aa528bf19a044155193382dd4d94769d283dc96e947899",
+                size_bytes=538,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_1K, DatasetTerms.ADE20K),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-large-ade-semantic",
+        "aa25c92404a40599614215e76514c79b427c7527",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="b143c144341c15b4f20165cc6d2c9305fb1b66792f68a6e0e06d2b20dc063b14",
+                size_bytes=866052064,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="573b9330846ed787069557d7eaf78d20a695a4ac7155b957becff02748a8d293",
+                size_bytes=82540,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="d5304644f28d4e7316aa528bf19a044155193382dd4d94769d283dc96e947899",
+                size_bytes=538,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_21K, DatasetTerms.ADE20K),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-tiny-cityscapes-semantic",
+        "01a04783d1e2981b13cf5aace8cd87774012de27",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="489e8dcd9b46f991ba0daa00a9dc3d780094168937dad3ff3a1c0dd884664754",
+                size_bytes=189935216,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="3fec5bdc33a941fe7a9a06d8c8cd2e8cb64a09ff0f2b9f47de395274cfdbf80a",
+                size_bytes=77331,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="98ca5faae0c936507c0e6888d85a08ae8ed2e96a853787275e125c63a212e9b0",
+                size_bytes=537,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_1K, DatasetTerms.CITYSCAPES),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-small-cityscapes-semantic",
+        "91281d0492f2175fc409c66a231bc2ff9c4ebaf0",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="4a3c78ef62be0b5d777d2387965e079db9f7cd0448d59e038b5991f135bf7dd5",
+                size_bytes=275471056,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="0d539faff55bcbd57451dd0128e054c528eb20b896ea543b52ef28722272262c",
+                size_bytes=77332,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="98ca5faae0c936507c0e6888d85a08ae8ed2e96a853787275e125c63a212e9b0",
+                size_bytes=537,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_1K, DatasetTerms.CITYSCAPES),
+    ),
+    _WEIGHTS_FACTORY.weights(
+        "mask2former-swin-large-cityscapes-semantic",
+        "062c2c0cf95dd6080a50b56ffc1fe2ad2d63513e",
+        (
+            SnapshotFile(
+                path=TransformersFile.WEIGHTS,
+                sha256="60cfeba7f6e0294d8af9b89418b47225694201a783d0aca7b9d41e69f59180fd",
+                size_bytes=865916864,
+            ),
+            SnapshotFile(
+                path=TransformersFile.CONFIG,
+                sha256="990bc387c6f8ab1582749380cdb2be1503e300ab0a45c0325f3fb5adf7f810af",
+                size_bytes=77336,
+            ),
+            SnapshotFile(
+                path=TransformersFile.IMAGE_PROCESSOR,
+                sha256="98ca5faae0c936507c0e6888d85a08ae8ed2e96a853787275e125c63a212e9b0",
+                size_bytes=537,
+            ),
+        ),
+        (DatasetTerms.IMAGENET_21K, DatasetTerms.CITYSCAPES),
+    ),
+)
+"""Every checkpoint the ``mask2former`` presets name."""

@@ -1,0 +1,44 @@
+from dataclasses import dataclass
+from typing import ClassVar
+
+import torch
+
+from ....classes import ClassSet
+from ..arrays import SemanticResult
+
+
+@dataclass(frozen=True, eq=False, kw_only=True)
+class SemanticTensors:
+    """
+    Class of every pixel of one image, on the device that computed it.
+
+    Attributes
+    ----------
+    class_map : torch.Tensor
+        ``int32`` class of each pixel, ``NO_CLASS`` where no class reaches the threshold, shape (H, W).
+    scores : torch.Tensor
+        Floating-point score of the best class of each pixel, shape (H, W).
+    class_set : ClassSet
+        Classes the indices belong to.
+    """
+
+    NO_CLASS: ClassVar[int] = SemanticResult.NO_CLASS
+
+    class_map: torch.Tensor
+    scores: torch.Tensor
+    class_set: ClassSet
+
+    def to_result(self) -> SemanticResult:
+        """
+        Copy to the host.
+
+        Returns
+        -------
+        SemanticResult
+            The same maps as NumPy arrays.
+        """
+        return SemanticResult(
+            class_map=self.class_map.cpu().numpy(),
+            scores=self.scores.float().cpu().numpy(),
+            class_set=self.class_set,
+        )
