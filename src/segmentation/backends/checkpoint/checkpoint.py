@@ -1,7 +1,7 @@
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Self
+from typing import ClassVar, Self
 
 import torch
 from inference_engine import ModelRuntime, RuntimeKind, TorchDevicePlacement, TorchModelRuntime
@@ -13,6 +13,7 @@ from transformers import PreTrainedConfig
 from transformers.image_processing_utils import BaseImageProcessor
 
 from ...settings.model import SegmentationModelSettings
+from ...tasks import SegmentationTask
 from ..weights import SEGMENTATION_WEIGHTS
 from .export import ExportedSegmentationModels
 from .family import CheckpointFamily
@@ -41,6 +42,9 @@ class SegmentationCheckpoint:
     license : LicenseExpression
         License of the weights with the terms of their training datasets.
     """
+
+    CROP_PROBE_IMAGE_SIZES: ClassVar[tuple[tuple[int, int], ...]] = ((48, 16), (16, 48))
+    """Width and height of the images ``checked_processor`` tries: long ones, and smaller than any model input."""
 
     processor: BaseImageProcessor
     runtime: ModelRuntime
@@ -84,8 +88,8 @@ class SegmentationCheckpoint:
             If the licensing does not permit the intended use.
         ValueError
             If the family has no models for ``settings.task``, the checkpoint or export is of another family, the export
-            was made for another runtime, the labels do not match ``dataset_class_set``, or a license or a revision is
-            given for a catalog checkpoint or its export.
+            was made for another runtime, the labels do not match ``dataset_class_set``, ``checked_processor`` rejects
+            the image processor, or a license or a revision is given for a catalog checkpoint or its export.
         OSError
             If the checkpoint cannot be found or has no weights in a form that may be read.
         """
@@ -96,7 +100,7 @@ class SegmentationCheckpoint:
         loader: TransformersLoader = TransformersLoader(location.keywords, is_pickle_allowed=location.is_pickle_allowed)
         label_columns: LabelColumns = cls.checked_label_columns(loader, settings, family, stuff_class_names)
         return cls(
-            processor=loader.load_image_processor(),
+            processor=cls.checked_processor(loader, settings),
             runtime=TorchModelRuntime(
                 SegmentationModule(loader.load_model(family.model_class), family.output_names),
                 TorchDevicePlacement(settings.execution.device, settings.execution.precision),
@@ -166,6 +170,56 @@ class SegmentationCheckpoint:
             raise ValueError(f"the checkpoint has model_type {model_type!r}, not that of the family {family.value}.")
         return LabelColumns.from_configuration(configuration, settings.dataset_class_set, stuff_class_names)
 
+    @classmethod
+    def checked_processor(cls, loader: TransformersLoader, settings: SegmentationModelSettings) -> BaseImageProcessor:
+        """
+        Load the image processor of a checkpoint, and check that results made from its images cover the whole image.
+
+        Parameters
+        ----------
+        loader : TransformersLoader
+            Loader of the checkpoint.
+        settings : SegmentationModelSettings
+            Settings naming the task.
+
+        Returns
+        -------
+        BaseImageProcessor
+            Image processor.
+
+        Raises
+        ------
+        ValueError
+            If it cuts off edges of images, which the model would never see, or splits images into windows, whose masks
+            cannot be joined, for another task than semantic segmentation.
+        """
+        processor: BaseImageProcessor = loader.load_image_processor()
+        if getattr(processor, "do_split_image", False) and settings.task is not SegmentationTask.SEMANTIC:
+            raise ValueError(f"a checkpoint that splits images into windows is for semantic, not {settings.task}.")
+        if any(cls._is_cropped(processor, width, height) for width, height in cls.CROP_PROBE_IMAGE_SIZES):
+            raise ValueError(
+                f"the {processor.__class__.__name__} of the checkpoint cuts off edges of images, so results would not "
+                + "cover them. Turn its cropping off in the processor configuration of the checkpoint."
+            )
+        return processor
+
+    @staticmethod
+    def _is_cropped(processor: BaseImageProcessor, width: int, height: int) -> bool:
+        # An edge is seen if a line along it changes what the processor gives. Settings alone do not tell: some
+        # processors crop without a setting that says so, and others ignore the one they have.
+        images: list[Image.Image] = [Image.new("RGB", (width, height)) for _ in range(5)]
+        lines: list[tuple[int, int, int, int]] = [
+            (0, 0, 1, height),
+            (width - 1, 0, width, height),
+            (0, 0, width, 1),
+            (0, height - 1, width, height),
+        ]
+        for image, line in zip(images[1:], lines, strict=True):
+            image.paste((255, 255, 255), line)
+        batches: list[PixelBatch] = PixelBatch.group(processor, images, torch.device("cpu"), len(images))
+        values: torch.Tensor = torch.cat([batch.pixel_values for batch in batches]).reshape(len(images), -1)
+        return not bool((values[1:] != values[:1]).any(dim=1).all())
+
     def run(self, images: Sequence[Image.Image] | Sequence[torch.Tensor], batch_size: int) -> list[list[RowOutputs]]:
         """
         Run the network on images of any sizes.
@@ -220,7 +274,7 @@ class SegmentationCheckpoint:
         )
         return cls(
             label_columns=cls.checked_label_columns(loader, settings, family, stuff_class_names),
-            processor=loader.load_image_processor(),
+            processor=cls.checked_processor(loader, settings),
             runtime=settings.execution.open_model(directory, exported_models.model),
             license=license,
         )

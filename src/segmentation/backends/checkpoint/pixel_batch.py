@@ -72,6 +72,11 @@ class PixelBatch:
         -------
         list[PixelBatch]
             Batches holding every row once, those of one image in order.
+
+        Raises
+        ------
+        ValueError
+            If an image is so elongated that its shorter side would vanish at the size of the input.
         """
         by_image_size: defaultdict[ImageSize, list[int]] = defaultdict(list)
         mixed_images: list[Image.Image | torch.Tensor] = list(images)
@@ -107,6 +112,7 @@ class PixelBatch:
         image_size: ImageSize,
         device: torch.device,
     ) -> "PixelBatch":
+        cls._check_resizable(processor, image_size)
         features: Mapping[str, object] = processor(
             images=cast(ImageInput, [images[index] for index in indices]), return_tensors="pt", device=device
         )
@@ -142,6 +148,22 @@ class PixelBatch:
             ),
             pixel_values,
         )
+
+    @staticmethod
+    def _check_resizable(processor: BaseImageProcessor, image_size: ImageSize) -> None:
+        size: Mapping[str, int | None] = cast(Mapping[str, int | None], processor.to_dict().get("size") or {})
+        shortest_edge: int | None = size.get("shortest_edge")
+        longest_edge: int | None = size.get("longest_edge")
+        if shortest_edge is None or longest_edge is None:
+            return
+        shape: tuple[int, int] = get_size_with_aspect_ratio(
+            (image_size.height, image_size.width), shortest_edge, longest_edge
+        )
+        if min(shape) < 1:
+            raise ValueError(
+                f"an image of {image_size.width}x{image_size.height} is too elongated for the model: with a longer "
+                + f"side of at most {longest_edge}, its shorter side would vanish."
+            )
 
     @staticmethod
     def _content_size(

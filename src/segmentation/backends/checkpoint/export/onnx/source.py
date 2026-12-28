@@ -87,8 +87,8 @@ class CheckpointOnnxSource(OnnxCheckpointSource[ExportedSegmentationModels]):
         license_kit.UseRestrictionError
             If the licensing does not permit the intended use.
         ValueError
-            If the family has no models for the task, or the checkpoint belongs to another family
-            or does not have the classes of the settings, so that the export could not be loaded either.
+            If the family has no models for the task, or the checkpoint belongs to another family,
+            does not have the classes of the settings or crops images, so that the export could not be loaded either.
         """
         SegmentationCheckpoint.check_task(settings, family)
         location: TransformersLocation = model_downloader.locate(SEGMENTATION_WEIGHTS, settings.weights)
@@ -98,7 +98,7 @@ class CheckpointOnnxSource(OnnxCheckpointSource[ExportedSegmentationModels]):
             backend=settings.backend,
             family=family,
             source_weights=settings.weights.name,
-            processor=loader.load_image_processor(),
+            processor=SegmentationCheckpoint.checked_processor(loader, settings),
             model=cls._traceable(loader.load_model(family.model_class)),
         )
 
