@@ -16,6 +16,7 @@ from segmentation import (
     InstanceSegmenter,
     PanopticResult,
     PanopticSegmenter,
+    SegmentationExporter,
     SegmentationModel,
     SegmentationModelLoader,
     SegmentationModelSettings,
@@ -109,6 +110,10 @@ def test_windows_of_wide_and_tall_images_are_joined(tmp_path: Path) -> None:
     assert all((result.class_map != SemanticResult.NO_CLASS).all() for result in together)
     with pytest.raises(ValueError, match="splits images into windows"):
         SegmentationModelLoader.load(dataclasses.replace(settings, task=SegmentationTask.PANOPTIC))
+    with pytest.raises(ValueError, match="splits images into windows"):
+        SegmentationExporter().export(
+            dataclasses.replace(settings, task=SegmentationTask.PANOPTIC), tmp_path / "export"
+        )
 
 
 def test_a_segmenter_needs_a_model_trained_for_its_task(settings_factory: SettingsFactory) -> None:
@@ -142,6 +147,7 @@ def test_no_images_give_no_results(settings_factory: SettingsFactory) -> None:
     )
     assert segmenter.segment_images([]) == []
     assert segmenter.segment_tensors([]) == []
+    assert list(segmenter.iter_segment_tensors([])) == []
 
 
 @pytest.mark.parametrize(
@@ -160,4 +166,4 @@ def test_invalid_tensors_are_refused(
         SegmentationModelLoader.load(settings_factory(PixelClassificationFamily.SEGFORMER))
     )
     with pytest.raises(ValueError, match=message):
-        segmenter.segment_tensors(tensors)
+        segmenter.iter_segment_tensors(tensors)

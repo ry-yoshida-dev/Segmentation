@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import override
 
@@ -9,9 +9,9 @@ from inference_engine import DeviceConstant
 from model_downloader import ModelDownloader
 from PIL import Image
 
-from ...results.raw import ImagePrediction, PixelPrediction
+from ...results.raw import ImagePrediction, MaskPlacement, PixelPrediction
 from ...settings.model import SegmentationModelSettings
-from ..checkpoint import SegmentationCheckpoint
+from ..checkpoint import InputRow, RowOutputs, SegmentationCheckpoint
 from ..model import SegmentationModel
 from .family import PixelClassificationFamily
 from .parameters import PixelClassificationParameters
@@ -32,11 +32,11 @@ class PixelClassificationModel(SegmentationModel):
 
     checkpoint: SegmentationCheckpoint
     family: PixelClassificationFamily
-    _class_columns: DeviceConstant = field(init=False, repr=False)
+    _columns: DeviceConstant = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        columns: DeviceConstant = DeviceConstant(self.checkpoint.label_columns.column_of_class)
-        object.__setattr__(self, "_class_columns", columns)
+        columns: DeviceConstant = DeviceConstant(self.checkpoint.label_columns.decoded_order)
+        object.__setattr__(self, "_columns", columns)
 
     @classmethod
     def load(cls, settings: SegmentationModelSettings, model_downloader: ModelDownloader) -> "PixelClassificationModel":
@@ -92,14 +92,21 @@ class PixelClassificationModel(SegmentationModel):
     @override
     def predict(
         self, images: Sequence[Image.Image] | Sequence[torch.Tensor], image_sizes: Sequence[ImageSize]
-    ) -> list[ImagePrediction]:
+    ) -> Iterable[ImagePrediction]:
+        rows_of_image: list[list[RowOutputs]] = self.checkpoint.run(images, self.settings.execution.batch_size)
+        return (
+            self._pixel_prediction(outputs, image_size)
+            for (outputs,), image_size in zip(rows_of_image, image_sizes, strict=True)
+        )
+
+    def _pixel_prediction(self, outputs: RowOutputs, image_size: ImageSize) -> PixelPrediction:
+        row: InputRow = outputs.row
         (output_name,) = self.family.output_names
-        columns: torch.Tensor = self._class_columns.on(self.device, torch.int64)
-        return [
-            PixelPrediction(
-                class_maps=rows[0].values[output_name][columns], is_softmax_scored=True, image_size=image_size
+        logits: torch.Tensor = outputs.values[output_name]
+        class_maps: torch.Tensor = logits[self._columns.on(logits.device, torch.int64)]
+        if row.is_padded:
+            placement: MaskPlacement = MaskPlacement(
+                image_size=image_size, input_size=row.input_size, content_size=row.content_size
             )
-            for rows, image_size in zip(
-                self.checkpoint.run(images, self.settings.execution.batch_size), image_sizes, strict=True
-            )
-        ]
+            class_maps = placement.to_content(class_maps)
+        return PixelPrediction(class_maps=class_maps, is_softmax_scored=True, image_size=image_size)

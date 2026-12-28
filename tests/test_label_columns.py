@@ -17,14 +17,14 @@ def test_columns_numbered_by_category_id_give_the_classes_of_the_dataset() -> No
     assert columns.class_set is Coco80Class
     assert columns.column_of_class.tolist() == Coco80Class.category_ids().tolist()
     assert columns.column_count == 91
-    assert len(columns.unused_columns) == 11
+    assert len(columns.background_columns) == 11
 
 
 @pytest.mark.parametrize("dataset", list(DatasetClassSet))
 def test_contiguous_columns_are_the_class_indices(dataset: DatasetClassSet) -> None:
     columns: LabelColumns = LabelColumns.from_configuration(configuration(load_id2label(dataset.value)), dataset, ())
     assert columns.column_of_class.tolist() == list(range(len(columns.class_set)))
-    assert columns.unused_columns.size == 0
+    assert columns.background_columns.size == 0
 
 
 def test_labels_of_another_dataset_are_refused() -> None:
@@ -47,12 +47,15 @@ def test_own_classes_come_from_the_labels() -> None:
         (2, "wall", False),
     ]
     assert columns.column_of_class.tolist() == [1, 2]
-    assert columns.unused_columns.tolist() == [0]
+    assert columns.background_columns.tolist() == [0]
+    assert columns.decoded_order.tolist() == [1, 2, 0]
 
 
 def test_stuff_names_are_checked() -> None:
     with pytest.raises(ValueError, match="not among the labels"):
         LabelColumns.from_configuration(configuration({0: "crack"}), None, ("sky",))
+    with pytest.raises(ValueError, match="mark columns of no class"):
+        LabelColumns.from_configuration(configuration({0: "background", 1: "crack"}), None, ("background",))
     with pytest.raises(ValueError, match="defines its stuff"):
         LabelColumns.from_configuration(
             configuration(load_id2label("cityscapes")), DatasetClassSet.CITYSCAPES, ("sky",)

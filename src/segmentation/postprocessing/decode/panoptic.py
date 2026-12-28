@@ -8,7 +8,6 @@ from ...classes.thing_finder import ThingClassFinder
 from ...results.decoded.tensors import PanopticTensors
 from ...results.raw import QueryPrediction
 from ...settings.post_processing import PanopticPostProcessing
-from ...utils import MapSlicer
 
 
 class PanopticDecoder:
@@ -42,8 +41,10 @@ class PanopticDecoder:
             Segment of every pixel and the class of every segment, on the device of the prediction.
         """
         scores, class_indices = prediction.class_scores.max(dim=1)
-        is_candidate: torch.Tensor = (scores >= prediction.no_object_scores) & (
-            scores >= post_processing.confidence_threshold
+        is_candidate: torch.Tensor = (
+            (class_indices < len(class_set))
+            & (scores >= prediction.no_object_scores)
+            & (scores >= post_processing.confidence_threshold)
         )
         queries: torch.Tensor = torch.nonzero(is_candidate)[:, 0]
         if queries.shape[0] == 0:
@@ -56,7 +57,7 @@ class PanopticDecoder:
         is_inside: torch.Tensor = winner_probabilities >= post_processing.mask_threshold
         won_areas: torch.Tensor = torch.bincount(winners.flatten(), minlength=count)
         kept_areas: torch.Tensor = torch.bincount(winners[is_inside], minlength=count)
-        is_segment: torch.Tensor = (kept_areas > 0) & (won_areas > own_areas * post_processing.overlap_threshold)
+        is_segment: torch.Tensor = (kept_areas > 0) & (won_areas >= own_areas * post_processing.overlap_threshold)
         segment_of_query, segments = cls._segments(is_segment, class_indices, class_set)
         lookup: torch.Tensor = torch.tensor(segment_of_query, dtype=torch.int32, device=scores.device)
         segment_map: torch.Tensor = lookup[winners].masked_fill(~is_inside, PanopticTensors.NO_SEGMENT)
@@ -77,7 +78,7 @@ class PanopticDecoder:
         winner_probabilities: torch.Tensor = scores.new_zeros(shape)
         winners: torch.Tensor = torch.zeros(shape, dtype=torch.int64, device=scores.device)
         areas: list[torch.Tensor] = []
-        for part in MapSlicer.slices(queries.shape[0], prediction.image_size):
+        for part in prediction.placement.slices(queries.shape[0]):
             probabilities: torch.Tensor = prediction.placement.to_image(prediction.mask_logits[queries[part]]).sigmoid()
             areas.append((probabilities >= mask_threshold).sum(dim=(1, 2)))
             values, indices = (probabilities * scores[part, None, None]).max(dim=0)

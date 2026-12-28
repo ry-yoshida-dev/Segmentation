@@ -3,6 +3,8 @@ from dataclasses import dataclass
 import torch
 from image_tools import ImageSize
 
+from ...utils import MapSlicer
+
 
 @dataclass(frozen=True, kw_only=True)
 class MaskPlacement:
@@ -79,6 +81,24 @@ class MaskPlacement:
             Maps, shape (N, H, W).
         """
         return self.resize(self.to_content(maps), self.image_size)
+
+    def slices(self, map_count: int) -> list[slice]:
+        """
+        Slice maps so that ``to_image`` of a slice has bounded memory, also when the input is larger than the image.
+
+        Parameters
+        ----------
+        map_count : int
+            Number of maps.
+
+        Returns
+        -------
+        list[slice]
+            Consecutive slices covering every map.
+        """
+        if self.input_size is None:
+            return MapSlicer.slices(map_count, self.image_size)
+        return MapSlicer.slices(map_count, self.input_size, self.image_size)
 
     @staticmethod
     def resize(maps: torch.Tensor, size: ImageSize) -> torch.Tensor:

@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 import torch
@@ -50,7 +50,7 @@ class SegmentationModel(ABC):
     @abstractmethod
     def predict(
         self, images: Sequence[Image.Image] | Sequence[torch.Tensor], image_sizes: Sequence[ImageSize]
-    ) -> list[ImagePrediction]:
+    ) -> Iterable[ImagePrediction]:
         """
         Run the network on images, at most ``settings.execution.batch_size`` inputs at a time.
 
@@ -63,6 +63,7 @@ class SegmentationModel(ABC):
 
         Returns
         -------
-        list[ImagePrediction]
-            Prediction of each image, in input order, on ``device``.
+        Iterable[ImagePrediction]
+            Prediction of each image, in input order, on ``device``; to be read once, since the models prepare the
+            predictions of large images one after the other.
         """

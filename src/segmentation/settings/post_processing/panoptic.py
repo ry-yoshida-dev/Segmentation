@@ -14,7 +14,7 @@ class PanopticPostProcessing:
         Minimum probability of a pixel to belong to a mask, in ``[0, 1]``.
     overlap_threshold : float
         Smallest fraction of its own pixels a mask must keep against higher-scored masks, in ``[0, 1]``; masks that
-        lose more are dropped.
+        lose more are dropped, so 1 keeps only masks that lose nothing.
 
     Raises
     ------

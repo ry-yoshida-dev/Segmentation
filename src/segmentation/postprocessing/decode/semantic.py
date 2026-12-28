@@ -34,7 +34,7 @@ class SemanticDecoder:
         Returns
         -------
         SemanticTensors
-            Class and score of every pixel, on the device of the prediction.
+            Class and score of every pixel, on the device of the prediction; no class where the background is best.
         """
         pixels: PixelPrediction = prediction.to_pixels() if isinstance(prediction, QueryPrediction) else prediction
         shape: tuple[int, int] = (pixels.image_size.height, pixels.image_size.width)
@@ -49,8 +49,10 @@ class SemanticDecoder:
             if pixels.is_softmax_scored:
                 log_sum = torch.logaddexp(log_sum, maps.logsumexp(dim=0))
         scores: torch.Tensor = (best - log_sum).exp() if pixels.is_softmax_scored else best
+        # Written so that a score that is not a number, as of a model that overflowed, gives no class.
+        is_classified: torch.Tensor = (scores >= post_processing.score_threshold) & (class_map < len(class_set))
         return SemanticTensors(
-            class_map=class_map.masked_fill(scores < post_processing.score_threshold, SemanticTensors.NO_CLASS),
+            class_map=class_map.masked_fill(~is_classified, SemanticTensors.NO_CLASS),
             scores=scores,
             class_set=class_set,
         )

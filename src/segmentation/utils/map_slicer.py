@@ -15,7 +15,7 @@ class MapSlicer:
     """Most values resized at once: 256 MB of ``float32``."""
 
     @classmethod
-    def slices(cls, map_count: int, size: ImageSize) -> list[slice]:
+    def slices(cls, map_count: int, *sizes: ImageSize) -> list[slice]:
         """
         Slice maps so that each slice, resized, stays within ``MAXIMUM_VALUES``.
 
@@ -23,13 +23,14 @@ class MapSlicer:
         ----------
         map_count : int
             Number of maps.
-        size : ImageSize
-            Size the maps are resized to.
+        *sizes : ImageSize
+            Every size the maps are resized to, one after the other; at least one.
 
         Returns
         -------
         list[slice]
             Consecutive slices covering every map, each with at least one map.
         """
-        step: int = max(1, cls.MAXIMUM_VALUES // (size.width * size.height))
+        largest: int = max(size.width * size.height for size in sizes)
+        step: int = max(1, cls.MAXIMUM_VALUES // largest)
         return [slice(start, start + step) for start in range(0, map_count, step)]

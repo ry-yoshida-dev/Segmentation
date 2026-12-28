@@ -187,7 +187,7 @@ def test_joined_windows_equal_the_reference(image_size: ImageSize) -> None:
     )
     logits: list[tuple[torch.Tensor, torch.Tensor]] = [random_logits(seed) for seed in range(2)]
     class_maps: torch.Tensor = WindowMerger.merge(
-        [query_prediction(*window, INPUT, None).to_pixels().class_maps for window in logits],
+        [query_prediction(*window, INPUT, None) for window in logits],
         [InputRow(image_index=0, input_size=INPUT, content_size=content, window_start=start) for start in starts],
     )
     result: SemanticResult = SemanticDecoder.decode(

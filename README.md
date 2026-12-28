@@ -66,7 +66,7 @@ Keep images and results on the GPU for a next stage there:
 
 ```python
 frames = frames_uint8.cuda()  # (B, 3, H, W) RGB uint8, e.g. decoded on the GPU
-for tensors in InstanceSegmenter(model).segment_tensors(frames):
+for tensors in InstanceSegmenter(model).iter_segment_tensors(frames):  # segment_tensors gives a list
     tensors.masks  # bool (N, H, W) on the device of the model
     result = tensors.to_result()  # NumPy
 ```

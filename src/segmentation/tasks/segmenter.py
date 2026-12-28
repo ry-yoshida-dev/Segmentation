@@ -22,7 +22,8 @@ class Segmenter[OptionsT, TensorsT, ResultT](ABC):
     A segmenter decodes what the model predicts into the results of its task; the base owns what they share:
     mini-batching, RGB conversion and the choice of the post-processing. ``segment``, ``segment_images`` and
     ``iter_segment_images`` return NumPy results on the host. ``segment_tensors`` takes image tensors and keeps the
-    results on the device, for pipelines whose next stage runs on the same GPU.
+    results on the device, for pipelines whose next stage runs on the same GPU; ``iter_segment_tensors`` does so one
+    image at a time.
 
     Attributes
     ----------
@@ -221,15 +222,45 @@ class Segmenter[OptionsT, TensorsT, ResultT](ABC):
             If an image is not a ``uint8`` tensor of shape (3, H, W) on the device of the others, or
             ``post_processing`` names a class the task does not segment.
         """
+        return list(self.iter_segment_tensors(images, post_processing))
+
+    def iter_segment_tensors(
+        self, images: torch.Tensor | Sequence[torch.Tensor], post_processing: OptionsT | None = None
+    ) -> Iterator[TensorsT]:
+        """
+        Segment image tensors like ``segment_tensors``, yielding the result of each image.
+
+        Results at the size of the image are large; here the device holds only those the caller keeps.
+
+        Parameters
+        ----------
+        images : torch.Tensor | Sequence[torch.Tensor]
+            RGB ``uint8`` images as ``segment_tensors`` takes them.
+        post_processing : OptionsT | None
+            Post-processing of this call; None takes that of the model settings.
+
+        Returns
+        -------
+        Iterator[TensorsT]
+            One result per image, in input order, on ``model.device``.
+
+        Raises
+        ------
+        KeyError
+            If ``post_processing`` names a class the model lacks; raised at the call.
+        ValueError
+            If an image is not a ``uint8`` tensor of shape (3, H, W) on the device of the others, or
+            ``post_processing`` names a class the task does not segment; raised at the call.
+        """
         tensors: list[torch.Tensor] = self._checked_tensors(images)
         options: OptionsT = self._checked_options(post_processing)
-        return [
+        return (
             self._decode(prediction, options)
             for mini_batch in batched(tensors, self.model.settings.execution.batch_size)
             for prediction in self.model.predict(
                 mini_batch, [ImageSize(width=tensor.shape[2], height=tensor.shape[1]) for tensor in mini_batch]
             )
-        ]
+        )
 
     def _checked_options(self, post_processing: OptionsT | None) -> OptionsT:
         if post_processing is None:

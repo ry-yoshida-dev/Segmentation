@@ -15,9 +15,10 @@ class SemanticTensors:
     Attributes
     ----------
     class_map : torch.Tensor
-        ``int32`` class of each pixel, ``NO_CLASS`` where no class reaches the threshold, shape (H, W).
+        ``int32`` class of each pixel, ``NO_CLASS`` where no class reaches the threshold or the background of the model
+        is best, shape (H, W).
     scores : torch.Tensor
-        Floating-point score of the best class of each pixel, shape (H, W).
+        Floating-point score of the best class of each pixel, or of the background where that is best, shape (H, W).
     class_set : ClassSet
         Classes the indices belong to.
     """

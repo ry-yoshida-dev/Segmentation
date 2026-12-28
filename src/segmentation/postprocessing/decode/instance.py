@@ -7,7 +7,6 @@ from ...classes.thing_finder import ThingClassFinder
 from ...results.decoded.tensors import InstanceTensors
 from ...results.raw import QueryPrediction
 from ...settings.post_processing import InstancePostProcessing
-from ...utils import MapSlicer
 
 
 class InstanceDecoder:
@@ -118,7 +117,7 @@ class InstanceDecoder:
     def _resized_masks(prediction: QueryPrediction, queries: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         masks: list[torch.Tensor] = []
         scores: list[torch.Tensor] = []
-        for part in MapSlicer.slices(queries.shape[0], prediction.image_size):
+        for part in prediction.placement.slices(queries.shape[0]):
             logits: torch.Tensor = prediction.placement.to_image(prediction.mask_logits[queries[part]])
             is_inside: torch.Tensor = logits > 0.0
             pixel_counts: torch.Tensor = is_inside.sum(dim=(1, 2)).clamp(min=1)

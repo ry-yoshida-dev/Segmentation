@@ -13,9 +13,10 @@ class PixelPrediction:
     ----------
     class_maps : torch.Tensor
         Floating-point score of every class at every pixel, in class set order, at the resolution of the model, shape
-        (C, h, w).
+        (C + B, h, w). The last B maps, if any, are of outputs that score no class of the class set, such as the
+        background a model was trained with; a pixel they win has no class.
     is_softmax_scored : bool
-        Whether the maps are logits, whose softmax over the classes gives the score of a pixel, not scores themselves.
+        Whether the maps are logits, whose softmax over all of them gives the score of a pixel, not scores themselves.
     image_size : ImageSize
         Size of the original image, which the maps cover whole.
 
@@ -31,4 +32,4 @@ class PixelPrediction:
 
     def __post_init__(self) -> None:
         if self.class_maps.ndim != 3 or self.class_maps.shape[0] == 0:
-            raise ValueError(f"class_maps must have shape (C, h, w). got {tuple(self.class_maps.shape)}")
+            raise ValueError(f"class_maps must have shape (C + B, h, w). got {tuple(self.class_maps.shape)}")

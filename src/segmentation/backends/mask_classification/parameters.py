@@ -19,7 +19,8 @@ class MaskClassificationParameters:
         Model family the checkpoint must belong to.
     stuff_class_names : tuple[str, ...]
         Labels of the classes that are stuff, such as sky, whose pixels are one segment in panoptic results and which
-        have no instances. Only for a model of its own classes, without ``dataset_class_set``.
+        have no instances. Only for a model of its own classes, without ``dataset_class_set``. A column labeled
+        ``background`` is no class, so it is not named here.
     """
 
     family: MaskClassificationFamily

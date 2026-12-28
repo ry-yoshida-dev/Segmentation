@@ -5,12 +5,16 @@ from image_tools import ImageSize
 from segmentation_format import CityscapesClass
 
 from segmentation import (
+    CustomClass,
+    CustomClasses,
     InstancePostProcessing,
     InstanceResult,
     PanopticPostProcessing,
     PanopticResult,
+    SemanticPostProcessing,
+    SemanticResult,
 )
-from segmentation.postprocessing import InstanceDecoder, PanopticDecoder
+from segmentation.postprocessing import InstanceDecoder, PanopticDecoder, SemanticDecoder
 from segmentation.results.raw import MaskPlacement, PixelPrediction, QueryPrediction
 from segmentation.utils import MapSlicer
 
@@ -107,6 +111,62 @@ def test_slices_cover_every_map_within_the_maximum() -> None:
     assert covered == list(range(150))
     assert max(len(range(150)[part]) for part in slices) * 3840 * 2160 <= MapSlicer.MAXIMUM_VALUES
     assert len(MapSlicer.slices(2, ImageSize(width=20_000, height=20_000))) == 2
+
+
+def test_slices_are_bounded_at_the_input_when_it_is_larger_than_the_image() -> None:
+    placement: MaskPlacement = MaskPlacement(
+        image_size=ImageSize(width=100, height=100), input_size=ImageSize(width=1280, height=1280)
+    )
+    largest: int = max(len(range(200)[part]) for part in placement.slices(200))
+    assert 1 < largest * 1280 * 1280 <= MapSlicer.MAXIMUM_VALUES
+
+
+@pytest.mark.parametrize("threshold", [0.0, 1.0])
+def test_a_mask_that_loses_nothing_passes_every_overlap_threshold(threshold: float) -> None:
+    result: PanopticResult = PanopticDecoder.decode(
+        prediction([(CityscapesClass.CAR, 0.95, slice(0, 8))]),
+        CityscapesClass,
+        PanopticPostProcessing(overlap_threshold=threshold),
+    ).to_result()
+    assert result.class_names == ("car",)
+
+
+def test_what_the_background_wins_has_no_class() -> None:
+    classes: CustomClasses = CustomClasses((CustomClass(1, "crack"), CustomClass(2, "wall", is_thing=False)))
+    mask_logits: torch.Tensor = torch.full((2, 4, 8), -10.0)
+    mask_logits[0, :, :4] = 10.0
+    mask_logits[1, :, 4:] = 10.0
+    masks: QueryPrediction = QueryPrediction(
+        class_scores=torch.tensor([[0.9, 0.0, 0.1], [0.4, 0.0, 0.6]]),
+        no_object_scores=torch.zeros(2),
+        mask_logits=mask_logits,
+        is_mask_scored=True,
+        placement=MaskPlacement(image_size=SIZE),
+    )
+    semantic: SemanticResult = SemanticDecoder.decode(masks, classes, SemanticPostProcessing()).to_result()
+    assert semantic.class_map[0].tolist() == [0] * 4 + [SemanticResult.NO_CLASS] * 4
+    panoptic: PanopticResult = PanopticDecoder.decode(
+        masks, classes, PanopticPostProcessing(confidence_threshold=0.0)
+    ).to_result()
+    assert panoptic.class_names == ("crack",)
+    logits: torch.Tensor = torch.zeros((3, 4, 8))
+    logits[0, :, :4] = 3.0
+    logits[2, :, 4:] = 3.0
+    pixels: PixelPrediction = PixelPrediction(class_maps=logits, is_softmax_scored=True, image_size=SIZE)
+    semantic = SemanticDecoder.decode(pixels, classes, SemanticPostProcessing()).to_result()
+    assert semantic.class_map[0].tolist() == [0] * 4 + [SemanticResult.NO_CLASS] * 4
+    np.testing.assert_allclose(semantic.scores[0, 0], float(logits[:, 0, 0].softmax(dim=0)[0]), atol=1e-6)
+
+
+@pytest.mark.parametrize("is_softmax_scored", [True, False])
+def test_pixels_without_a_number_for_a_score_have_no_class(is_softmax_scored: bool) -> None:
+    maps: torch.Tensor = torch.full((len(CityscapesClass), 4, 8), torch.nan)
+    result: SemanticResult = SemanticDecoder.decode(
+        PixelPrediction(class_maps=maps, is_softmax_scored=is_softmax_scored, image_size=SIZE),
+        CityscapesClass,
+        SemanticPostProcessing(),
+    ).to_result()
+    assert (result.class_map == SemanticResult.NO_CLASS).all()
 
 
 def test_malformed_predictions_are_refused() -> None:

@@ -151,12 +151,14 @@ class LabelColumns:
         Raises
         ------
         ValueError
-            If every label is a placeholder, two labels share a name, or a stuff name is no label.
+            If every label is a placeholder, two labels share a name, or a stuff name is no label or a placeholder.
         """
-        unknown: list[str] = sorted(set(stuff_class_names) - set(labels))
-        if unknown:
-            raise ValueError(f"stuff_class_names {unknown} are not among the labels of the checkpoint.")
         columns: list[int] = [column for column, label in enumerate(labels) if not cls.is_placeholder_label(label)]
+        unknown: list[str] = sorted(set(stuff_class_names) - {labels[column] for column in columns})
+        if unknown:
+            raise ValueError(
+                f"stuff_class_names {unknown} are not among the labels of the checkpoint, or mark columns of no class."
+            )
         class_set: CustomClasses = CustomClasses(
             tuple(
                 CustomClass(category_id=column, label=labels[column], is_thing=labels[column] not in stuff_class_names)
@@ -183,16 +185,28 @@ class LabelColumns:
         return label.strip().casefold() in cls.PLACEHOLDER_LABELS
 
     @cached_property
-    def unused_columns(self) -> Int64Array:
+    def background_columns(self) -> Int64Array:
         """
-        Columns ``id2label`` names that score no class.
+        Columns ``id2label`` names that score no class, by a placeholder label such as ``"background"``.
 
         Returns
         -------
         Int64Array
-            Columns in ascending order.
+            Columns in ascending order, shape (B,).
         """
         return np.setdiff1d(np.arange(self.column_count, dtype=np.int64), self.column_of_class)
+
+    @cached_property
+    def decoded_order(self) -> Int64Array:
+        """
+        Every column in the order the raw predictions hold them: the classes, then the background.
+
+        Returns
+        -------
+        Int64Array
+            Columns, shape (C + B,).
+        """
+        return np.concatenate([self.column_of_class, self.background_columns])
 
     @staticmethod
     def _labels(configuration: Mapping[str, object]) -> list[str]:

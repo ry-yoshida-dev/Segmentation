@@ -25,3 +25,15 @@ class InputRow:
     input_size: ImageSize
     content_size: ImageSize
     window_start: int | None = None
+
+    @property
+    def is_padded(self) -> bool:
+        """
+        Whether part of the row is padding, which shows nothing of the image.
+
+        Returns
+        -------
+        bool
+            False for windows, which show parts of the image only.
+        """
+        return self.window_start is None and self.content_size != self.input_size

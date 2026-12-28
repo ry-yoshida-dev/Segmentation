@@ -16,9 +16,11 @@ class SemanticResult:
     Attributes
     ----------
     class_map : Int32Array
-        Class of each pixel, indexing ``class_set``; ``NO_CLASS`` where no class reaches the threshold, shape (H, W).
+        Class of each pixel, indexing ``class_set``; ``NO_CLASS`` where no class reaches the threshold or the
+        background of the model is best, shape (H, W).
     scores : Float32Array
-        Score of the best class of each pixel, also where it is below the threshold, shape (H, W).
+        Score of the best class of each pixel, or of the background where that is best, also where it is below the
+        threshold; not a number where the model gave none, shape (H, W).
     class_set : ClassSet
         Classes the indices belong to.
 

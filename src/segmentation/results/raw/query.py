@@ -16,9 +16,11 @@ class QueryPrediction:
     Attributes
     ----------
     class_scores : torch.Tensor
-        Probability of every class for every mask, in class set order, shape (Q, C).
+        Probability of every class for every mask, in class set order, shape (Q, C + B). The last B columns, if any, are
+        of outputs that score no class of the class set, such as the background a model was trained with; a mask they
+        win is no segment, and a pixel they win has no class.
     no_object_scores : torch.Tensor
-        Probability that a mask is of no class, shape (Q,); zeros for models that score each class by itself.
+        Probability that a mask shows nothing, shape (Q,); zeros for models that score each class by itself.
     mask_logits : torch.Tensor
         Logits of every mask at the resolution of the model, shape (Q, h, w).
     is_mask_scored : bool
@@ -48,9 +50,9 @@ class QueryPrediction:
             or self.no_object_scores.shape != (count,)
         ):
             raise ValueError(
-                "class_scores (Q, C), no_object_scores (Q,) and mask_logits (Q, h, w) must agree. got "
-                + f"{tuple(self.class_scores.shape)}, {tuple(self.no_object_scores.shape)} and "
-                + f"{tuple(self.mask_logits.shape)}"
+                "class_scores (Q, C + B), no_object_scores (Q,) and mask_logits (Q, h, w) must agree. got "
+                + f"{tuple(self.class_scores.shape)}, {tuple(self.no_object_scores.shape)} "
+                + f"and {tuple(self.mask_logits.shape)}"
             )
 
     @property
@@ -72,21 +74,19 @@ class QueryPrediction:
         Returns
         -------
         PixelPrediction
-            Class maps at the resolution of the resized image.
+            Class maps at the resolution of the resized image, with those of the background.
         """
-        size: ImageSize = (
-            self.placement.input_size
-            if self.placement.input_size is not None
-            else ImageSize(width=self.mask_logits.shape[2], height=self.mask_logits.shape[1])
+        predicted_size: ImageSize = ImageSize(width=self.mask_logits.shape[2], height=self.mask_logits.shape[1])
+        input_size: ImageSize = self.placement.input_size or predicted_size
+        content_size: ImageSize = self.placement.content_size or input_size
+        totals: torch.Tensor = self.class_scores.new_zeros(
+            (self.class_scores.shape[1], content_size.height * content_size.width)
         )
-        parts: list[torch.Tensor] = [
-            torch.einsum(
-                "qc,qhw->chw",
-                self.class_scores[rows],
-                self.placement.to_content(self.mask_logits[rows]).sigmoid(),
-            )
-            for rows in MapSlicer.slices(self.mask_logits.shape[0], size)
-        ]
+        for rows in MapSlicer.slices(self.mask_logits.shape[0], input_size):
+            probabilities: torch.Tensor = self.placement.to_content(self.mask_logits[rows]).sigmoid()
+            totals.addmm_(self.class_scores[rows].T, probabilities.flatten(1))
         return PixelPrediction(
-            class_maps=torch.stack(parts).sum(dim=0), is_softmax_scored=False, image_size=self.image_size
+            class_maps=totals.view(-1, content_size.height, content_size.width),
+            is_softmax_scored=False,
+            image_size=self.image_size,
         )
