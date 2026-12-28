@@ -61,6 +61,17 @@ def test_rows_that_do_not_exist_are_refused(row: int) -> None:
         instances().select(np.array([row], dtype=np.int64))
 
 
+def test_instances_are_selected_by_a_mask() -> None:
+    result: InstanceResult = instances()
+    confident: InstanceResult = result.select(result.confidences > 0.7)
+    assert confident.class_names == ("car",)
+    # A mask of one instance is no row: True is not the missing row 1.
+    assert len(confident.select(confident.confidences > 0.7)) == 1
+    assert len(confident.select(confident.confidences > 0.95)) == 0
+    with pytest.raises(IndexError):
+        result.select(np.array([True]))
+
+
 def test_panoptic_segments_give_masks_and_classes() -> None:
     segment_map: Int32Array = np.full((6, 10), PanopticResult.NO_SEGMENT, dtype=np.int32)
     segment_map[:2] = 0

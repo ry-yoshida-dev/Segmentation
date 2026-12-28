@@ -47,10 +47,9 @@ class SegmentationModel(ABC):
             Device of the model, or the CPU when what runs the model takes images from the host only.
         """
 
-    @abstractmethod
     def check_image_size(self, image_size: ImageSize) -> None:
         """
-        Reject an image ``predict`` could not prepare, before anything is computed.
+        Reject an image ``predict`` could not prepare, before anything is computed; a model without limits takes all.
 
         Parameters
         ----------

@@ -8,8 +8,11 @@ import torch
 from array_type import UInt8Array
 from conftest import FAMILIES, SettingsFactory, load_id2label, random_images, settings_of
 from image_container import ArrayImageContainer, ChannelOrder
+from image_tools import ImageSize
 from inference_engine import Device
+from license_kit import UNDECLARED_LICENSE
 from PIL import Image
+from segmentation_format import CityscapesClass
 from tiny_checkpoints import INPUT_SIZE, Family, save_checkpoint
 
 from segmentation import (
@@ -28,6 +31,27 @@ from segmentation import (
 )
 from segmentation.backends.mask_classification import MaskClassificationFamily
 from segmentation.backends.pixel_classification import PixelClassificationFamily
+from segmentation.results.raw import ImagePrediction, PixelPrediction
+
+
+class ConstantModel(SegmentationModel):
+    """
+    An own model with nothing but the methods it must have, which gives every pixel the first class.
+    """
+
+    @property
+    def device(self) -> torch.device:
+        return torch.device("cpu")
+
+    def predict(
+        self, images: Sequence[Image.Image] | Sequence[torch.Tensor], image_sizes: Sequence[ImageSize]
+    ) -> list[ImagePrediction]:
+        class_maps: torch.Tensor = torch.zeros((len(self.class_set), 1, 1))
+        class_maps[0] = 1.0
+        return [
+            PixelPrediction(class_maps=class_maps, is_softmax_scored=False, image_size=size) for size in image_sizes
+        ]
+
 
 type Result = SemanticResult | InstanceResult | PanopticResult
 type AnySegmenter = SemanticSegmenter | InstanceSegmenter | PanopticSegmenter
@@ -178,6 +202,16 @@ def test_every_image_is_checked_before_the_first_is_segmented(
     monkeypatch.setattr(type(model), "predict", predict)
     with pytest.raises(ValueError, match=message):
         SemanticSegmenter(model).segment_images([*random_images(), image])
+
+
+def test_an_own_model_takes_images_of_any_size_unless_it_checks_them(settings_factory: SettingsFactory) -> None:
+    model: ConstantModel = ConstantModel(
+        settings=settings_factory(PixelClassificationFamily.SEGFORMER),
+        class_set=CityscapesClass,
+        license=UNDECLARED_LICENSE,
+    )
+    results: list[SemanticResult] = SemanticSegmenter(model).segment_images([Image.new("RGB", (5000, 1))])
+    assert [(result.class_map == 0).all() for result in results] == [True]
 
 
 def test_no_images_give_no_results(settings_factory: SettingsFactory) -> None:

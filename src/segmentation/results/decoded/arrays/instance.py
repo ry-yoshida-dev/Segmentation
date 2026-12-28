@@ -81,14 +81,14 @@ class InstanceResult(ScoredRegions):
         """
         return self.masks.sum(axis=(1, 2)).astype(np.int64)
 
-    def select(self, rows: Int64Array) -> Self:
+    def select(self, rows: Int64Array | BoolArray) -> Self:
         """
         Keep some instances.
 
         Parameters
         ----------
-        rows : Int64Array
-            Rows to keep, in the order wanted.
+        rows : Int64Array | BoolArray
+            Rows to keep, in the order wanted, or a mask of shape (N,).
 
         Returns
         -------
@@ -98,9 +98,9 @@ class InstanceResult(ScoredRegions):
         Raises
         ------
         IndexError
-            If a row is not in ``[0, N)``; negative rows do not count from the end.
+            If a row is not in ``[0, N)``, negative ones included, or a mask has another length.
         """
-        if len(rows) and (rows.min() < 0 or rows.max() >= len(self)):
+        if rows.dtype != np.bool_ and np.any((rows < 0) | (rows >= len(self))):
             raise IndexError(f"rows must be in [0, {len(self)}). got {rows}")
         return replace(
             self,
