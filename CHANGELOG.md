@@ -10,8 +10,8 @@ the API.
 ### Added
 
 - `iter_segment_tensors` of every segmenter, which keeps the results of one image at a time on the device.
-- `SegmentationModel.check_image_size`, which refuses an image too elongated for the input. Own subclasses need not
-  implement it; without it every image is taken.
+- `SegmentationModel.check_image_size`, which refuses an image too elongated for the input; a model
+  without limits need not implement it.
 - `InstanceResult.select` documents that it also takes a mask of the instances.
 
 ### Changed
@@ -30,8 +30,7 @@ the API.
   their class maps took 157 MB per window with 150 classes, 47 GB for an image of 3000x10. Cut such an image into parts.
 - `segment_images` checks every image before the first is segmented.
 - **Breaking:** `SegmentationModel.predict` returns an iterable to be read once, no list, so that class maps joined from
-  windows are held for one image at a time. Callers that index it or read it twice take `list(model.predict(...))`; own
-  subclasses may still return a list.
+  windows are held for one image at a time.
 - A checkpoint that splits images into windows is refused for other tasks than semantic segmentation before its weights
   are loaded, and also by the exporter.
 
