@@ -1,5 +1,6 @@
 import io
 import json
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import ClassVar
@@ -7,7 +8,7 @@ from typing import ClassVar
 import numpy as np
 import pytest
 import torch
-from array_type import BoolArray
+from array_type import BoolArray, Int32Array
 from hugging_face_account import HubSettings
 from image_tools import ImageSize
 from license_kit import UNDECLARED_LICENSE
@@ -15,8 +16,9 @@ from model_downloader import ModelDownloader
 from PIL import Image
 from segmentation_format import CocoPanopticClass
 
-from segmentation import SegmentationModel, SegmentationModelLoader, SegmentationModelSettings
+from segmentation import PanopticResult, SegmentationModel, SegmentationModelLoader, SegmentationModelSettings
 from segmentation.cli import SegmentCommand
+from segmentation.cli.result_file_writer import ResultFileWriter
 from segmentation.cli.run_length_encoder import RunLengthEncoder
 from segmentation.results.raw import ImagePrediction, MaskPlacement, QueryPrediction
 
@@ -200,6 +202,75 @@ def test_an_image_is_never_replaced_by_its_map(tmp_path: Path, capsys: pytest.Ca
     run(tmp_path, "--preset", PRESET, "--output-directory", tmp_path, "--task", "instance")
     assert (tmp_path / "b.png").read_bytes() == before
     assert (tmp_path / "b.json").exists()
+
+
+def test_a_map_of_more_segments_than_a_byte_counts_keeps_every_id(tmp_path: Path) -> None:
+    segment_map: Int32Array = np.arange(-1, 299, dtype=np.int32).reshape(15, 20)
+    result: PanopticResult = PanopticResult(
+        segment_map=segment_map,
+        confidences=np.ones(299),
+        class_indices=np.zeros(299, dtype=np.int64),
+        class_set=CocoPanopticClass,
+    )
+    ResultFileWriter.write(tmp_path, "a.jpg", result, None)
+    with Image.open(tmp_path / "a.png") as written:
+        np.testing.assert_array_equal(np.asarray(written), segment_map + 1)
+
+
+@pytest.mark.parametrize(("name", "is_symbolic"), [("a.png", True), ("a.json", False)])
+def test_no_written_file_replaces_an_image_through_a_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, is_symbolic: bool
+) -> None:
+    write_images(tmp_path / "in", ["a.png", "b.png"])
+    (tmp_path / "out").mkdir()
+    image: Path = tmp_path / "in" / "b.png"
+    (os.symlink if is_symbolic else os.link)(image, tmp_path / "out" / name)
+    before: bytes = image.read_bytes()
+    with pytest.raises(SystemExit):
+        run(tmp_path / "in", "--preset", PRESET, "--output-directory", tmp_path / "out")
+    assert f"{name} would replace the image" in capsys.readouterr().err
+    assert image.read_bytes() == before
+
+
+def test_an_output_directory_that_is_a_file_is_refused_before_the_model_is_loaded(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_images(tmp_path, ["a.png"])
+    (tmp_path / "out").touch()
+    with pytest.raises(SystemExit):
+        run(tmp_path / "a.png", "--preset", PRESET, "--output-directory", tmp_path / "out")
+    assert "is not a directory" in capsys.readouterr().err
+    assert HalvesModel.received_settings == []
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (RuntimeError("CUDA was requested but is not available."), "CUDA was requested"),
+        (FileNotFoundError(2, "No such file", "weights"), "No such file"),
+        (KeyError("no classes named x"), "error: no classes named x"),
+    ],
+)
+def test_a_model_that_cannot_be_loaded_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: Exception, message: str
+) -> None:
+    def load(*_: object) -> None:
+        raise error
+
+    monkeypatch.setattr(SegmentationModelLoader, "load", load)
+    write_images(tmp_path, ["a.png"])
+    with pytest.raises(SystemExit):
+        run(tmp_path / "a.png", "--preset", PRESET, "--output-directory", tmp_path / "out")
+    assert message in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_configuration_that_is_no_yaml_is_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write_images(tmp_path, ["a.png"])
+    (tmp_path / "bad.yaml").write_text("model: [a\n  b: {", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        run(tmp_path / "a.png", "--config", tmp_path / "bad.yaml", "--output-directory", tmp_path / "out")
+    assert "while parsing" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

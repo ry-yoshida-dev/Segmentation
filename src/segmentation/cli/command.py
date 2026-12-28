@@ -48,7 +48,7 @@ class SegmentCommand:
     revision and verified against their digests; ``--hub-cache-directory`` and ``--offline`` choose the cache and forbid
     requests. Images are read one mini-batch at a time, upright as their EXIF orientation says; files that cannot be
     used are reported on the error stream and skipped. Invalid arguments and weights that cannot be loaded are reported
-    before the output directory is made, and so is an output directory where a map would replace its image.
+    before the output directory is made, and so is an output directory where a written file would replace an image.
 
     Installed as the ``segment-images`` script.
     """
@@ -92,8 +92,8 @@ class SegmentCommand:
         Raises
         ------
         SystemExit
-            If the arguments are invalid, e.g. a missing path, an unknown preset or invalid settings, or the weights
-            cannot be loaded.
+            If the arguments are invalid, e.g. a missing path, an unknown preset, invalid settings or an output
+            directory that cannot be used, or the model cannot be loaded.
         """
         parser: argparse.ArgumentParser = cls._parser()
         namespace: argparse.Namespace = parser.parse_args(arguments)
@@ -110,7 +110,8 @@ class SegmentCommand:
             settings: SegmentationModelSettings = cls._settings(parser, namespace)
             task: SegmentationTask = settings.task if namespace.task is None else namespace.task
             settings = cls._with_post_processing(settings, task, namespace)
-            ResultFileWriter.check_images_are_kept(namespace.output_directory, image_paths, task)
+            output_directory: Path = namespace.output_directory
+            ResultFileWriter.check_directory(output_directory, image_paths, task)
             hub_cache_directory: Path | None = namespace.hub_cache_directory
             model: SegmentationModel = SegmentationModelLoader.load(
                 settings,
@@ -131,10 +132,9 @@ class SegmentCommand:
             results: Iterator[SemanticResult | InstanceResult | PanopticResult] = cls._results(
                 model, task, cls._fitting_images(model, images, warnings)
             )
-        except (OSError, KeyError, TypeError, ValueError) as error:
-            parser.error(str(error.args[0]) if error.args else repr(error))
-        output_directory: Path = namespace.output_directory
-        output_directory.mkdir(parents=True, exist_ok=True)
+            output_directory.mkdir(parents=True, exist_ok=True)
+        except Exception as error:  # Files, downloads, runtimes and devices fail with unrelated types.
+            parser.error(cls._message(error))
         for result in results:
             path: str = images.pending_paths.popleft()
             ResultFileWriter.write(output_directory, path, result, settings.dataset_class_set)
@@ -142,6 +142,13 @@ class SegmentCommand:
             output.flush()
         if images.skipped:
             warnings.write(f"skipped {len(images.skipped)} of {len(image_paths)} image files.\n")
+
+    @staticmethod
+    def _message(error: Exception) -> str:
+        # str() of a KeyError is the repr of its message.
+        message: str = str(error.args[0] if isinstance(error, KeyError) and error.args else error)
+        # Errors of libraries may say little without their type.
+        return message if isinstance(error, (KeyError, OSError, ValueError)) else f"{type(error).__name__}: {message}"
 
     @classmethod
     def _parser(cls) -> argparse.ArgumentParser:

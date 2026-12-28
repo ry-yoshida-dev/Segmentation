@@ -1,5 +1,6 @@
 import json
-from collections.abc import Iterable
+import os
+from collections.abc import Collection
 from pathlib import Path
 
 import numpy as np
@@ -23,30 +24,39 @@ class ResultFileWriter:
     """
 
     @classmethod
-    def check_images_are_kept(cls, directory: Path, image_paths: Iterable[str], task: SegmentationTask) -> None:
+    def check_directory(cls, directory: Path, image_paths: Collection[str], task: SegmentationTask) -> None:
         """
-        Reject a directory where writing the map of an image would replace the image itself.
+        Reject a directory that cannot be written to, or where a written file would replace an image.
 
         Parameters
         ----------
         directory : Path
             Directory ``write`` will get; may be missing.
-        image_paths : Iterable[str]
+        image_paths : Collection[str]
             Paths of the images to segment.
         task : SegmentationTask
             Task of the results.
 
         Raises
         ------
+        OSError
+            If the directory exists but is no directory or not writable.
         ValueError
-            If an image is the PNG file its map would be written to.
+            If a file to write is one of the images.
         """
-        if task is SegmentationTask.INSTANCE:
+        if not directory.exists():
             return
-        for image_path in image_paths:
-            map_path: Path = cls._path(directory, image_path, ".png")
-            if map_path.exists() and map_path.samefile(image_path):
-                raise ValueError(f"the map of {image_path} would replace the image; choose another output directory.")
+        if not directory.is_dir():
+            raise NotADirectoryError(f"the output directory {directory} is not a directory.")
+        if not os.access(directory, os.W_OK | os.X_OK):
+            raise PermissionError(f"the output directory {directory} is not writable.")
+        # Comparing the files, not their names, covers links and file systems that ignore case.
+        statuses: list[os.stat_result] = [Path(image_path).stat() for image_path in image_paths]
+        images: set[tuple[int, int]] = {(status.st_dev, status.st_ino) for status in statuses}
+        suffixes: tuple[str, ...] = (".json",) if task is SegmentationTask.INSTANCE else (".json", ".png")
+        for path in (cls._path(directory, image_path, suffix) for image_path in image_paths for suffix in suffixes):
+            if path.exists() and (path.stat().st_dev, path.stat().st_ino) in images:
+                raise ValueError(f"{path} would replace the image; choose another output directory.")
 
     @classmethod
     def write(
