@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 import numpy as np
 import pytest
-from array_type import Int32Array, UInt8Array
+from array_type import BoolArray, Float64Array, Int32Array, UInt8Array
 from image_drawing import ChannelOrder, DrawingBackend, ReferenceLength, ScaledLength
 from PIL import Image
 from segmentation_format import CityscapesClass
@@ -14,6 +14,7 @@ from segmentation.visualization import (
     SegmentationStyle,
     SegmentationVisualizer,
 )
+from segmentation.visualization.regions import DrawnRegions
 
 type Result = SemanticResult | InstanceResult | PanopticResult
 
@@ -68,6 +69,35 @@ def test_regions_of_one_class_may_differ_in_color() -> None:
     )
     drawn: UInt8Array = np.asarray(SegmentationVisualizer(style).draw(GRAY, results()[2]))
     assert (drawn[0, 0] != drawn[0, 79]).any()
+
+
+def test_a_small_instance_stays_visible_on_a_large_one() -> None:
+    masks: BoolArray = np.zeros((2, 60, 80), dtype=np.bool_)
+    masks[0, 20:30, 20:30] = True
+    masks[1] = True
+    result: InstanceResult = InstanceResult(
+        masks=masks,
+        confidences=np.array([0.9, 0.8]),
+        class_indices=np.array([CityscapesClass.PERSON, CityscapesClass.CAR], dtype=np.int64),
+        class_set=CityscapesClass,
+    )
+    drawn: UInt8Array = np.asarray(SegmentationVisualizer(PLAIN).draw(GRAY, result))
+    assert (drawn[25, 25] != drawn[50, 50]).any()
+
+
+def test_a_label_is_anchored_at_the_pixel_of_its_region_nearest_to_the_center() -> None:
+    masks: BoolArray = np.zeros((2, 5, 9), dtype=np.bool_)
+    masks[0] = True
+    masks[1, 0] = masks[1, :, 0] = True
+    result: InstanceResult = InstanceResult(
+        masks=masks,
+        confidences=np.array([0.9, 0.8]),
+        class_indices=np.zeros(2, dtype=np.int64),
+        class_set=CityscapesClass,
+    )
+    # The centroid of the second region, an angle, lies outside it, at (2.77, 0.77).
+    anchors: Float64Array = DrawnRegions.of(result).label_anchors(np.arange(2, dtype=np.int64))
+    np.testing.assert_array_equal(anchors, [[4.0, 2.0], [3.0, 0.0]])
 
 
 def test_labels_are_drawn_on_regions_large_enough() -> None:

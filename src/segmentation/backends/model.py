@@ -60,7 +60,8 @@ class SegmentationModel(ABC):
         Raises
         ------
         ValueError
-            If the image is so elongated that its shorter side would vanish at the size of the input.
+            If the image is so elongated that its shorter side would vanish at the size of the input, or that it would
+            be split into too many windows.
         """
 
     @abstractmethod

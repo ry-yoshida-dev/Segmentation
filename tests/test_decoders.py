@@ -73,6 +73,36 @@ def test_masks_of_no_object_give_an_empty_result() -> None:
     assert len(InstanceDecoder.decode(masks, CityscapesClass, InstancePostProcessing()).to_result()) == 0
 
 
+def test_a_mask_that_is_rather_no_object_is_no_segment() -> None:
+    masks: QueryPrediction = prediction(
+        [(CityscapesClass.CAR, 0.3, slice(0, 4)), (CityscapesClass.BUS, 0.45, slice(4, 8))]
+    )
+    masks.no_object_scores[:] = 0.4
+    result: PanopticResult = PanopticDecoder.decode(
+        masks, CityscapesClass, PanopticPostProcessing(confidence_threshold=0.0)
+    ).to_result()
+    assert result.class_names == ("bus",)
+
+
+def test_a_mask_with_no_pixel_above_the_mask_threshold_is_no_segment() -> None:
+    masks: QueryPrediction = prediction([(CityscapesClass.CAR, 0.95, slice(0, 0))])
+    result: PanopticResult = PanopticDecoder.decode(masks, CityscapesClass, PanopticPostProcessing()).to_result()
+    assert len(result) == 0
+    assert (result.segment_map == PanopticResult.NO_SEGMENT).all()
+
+
+def test_a_confidence_equal_to_the_threshold_is_kept() -> None:
+    masks: QueryPrediction = prediction([(CityscapesClass.CAR, 0.5, slice(0, 4))], is_mask_scored=False)
+    instances: InstanceResult = InstanceDecoder.decode(
+        masks, CityscapesClass, InstancePostProcessing(confidence_threshold=0.5)
+    ).to_result()
+    assert instances.class_names == ("car",)
+    segments: PanopticResult = PanopticDecoder.decode(
+        masks, CityscapesClass, PanopticPostProcessing(confidence_threshold=0.5)
+    ).to_result()
+    assert segments.class_names == ("car",)
+
+
 def test_one_mask_may_be_two_instances_and_stuff_is_none() -> None:
     masks: QueryPrediction = prediction([(CityscapesClass.CAR, 0.6, slice(0, 4)), (CityscapesClass.SKY, 0.9, slice(8))])
     masks.class_scores[0, CityscapesClass.TRUCK] = 0.7

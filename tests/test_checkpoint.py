@@ -1,16 +1,18 @@
 import dataclasses
+from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pytest
 import torch
 from array_type import BoolArray
-from conftest import SettingsFactory, load_id2label, random_images, settings_of
+from conftest import FAMILIES, SettingsFactory, load_id2label, random_images, settings_of
 from image_tools import ImageSize
 from model_downloader import WeightsSettings
 from PIL import Image
-from tiny_checkpoints import INPUT_SIZE, Family, save_checkpoint
-from transformers import BeitImageProcessor, Mask2FormerImageProcessor, RfDetrImageProcessor
+from tiny_checkpoints import INPUT_SIZE, Family, build_processor, save_checkpoint
+from transformers import BatchFeature, BeitImageProcessor, Mask2FormerImageProcessor, RfDetrImageProcessor
 from transformers.image_utils import SizeDict
 
 from segmentation import (
@@ -95,6 +97,41 @@ def test_a_column_of_background_takes_its_pixels(tmp_path: Path, family: Family)
     np.testing.assert_array_equal(result.class_map, np.where(is_crack, 0, SemanticResult.NO_CLASS))
     if family is PixelClassificationFamily.SEGFORMER:
         assert 0.0 < is_crack.mean() < 1.0
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+def test_predictions_are_the_outputs_of_transformers(tmp_path: Path, family: Family) -> None:
+    directory: Path = save_checkpoint(family, {0: "background", 1: "crack", 2: "stain"}, tmp_path / "own")
+    classes_then_background: list[int] = [1, 2, 0]
+    image: Image.Image = random_images()[0].resize((100, 50))
+    inputs: BatchFeature = build_processor(family, is_split=False)(images=[image], return_tensors="pt")
+    with torch.inference_mode():
+        outputs: Mapping[str, torch.Tensor] = cast(
+            Mapping[str, torch.Tensor],
+            family.model_class.from_pretrained(directory).eval()(pixel_values=inputs["pixel_values"]),
+        )
+    model: SegmentationModel = SegmentationModelLoader.load(
+        dataclasses.replace(settings_of(family, directory), dataset_class_set=None)
+    )
+    (prediction,) = model.predict([image], [ImageSize.from_image(image)])
+    if isinstance(family, PixelClassificationFamily):
+        assert isinstance(prediction, PixelPrediction)
+        torch.testing.assert_close(prediction.class_maps, outputs["logits"][0, classes_then_background])
+        return
+    assert isinstance(prediction, QueryPrediction)
+    is_rf_detr: bool = family is MaskClassificationFamily.RF_DETR
+    logits: torch.Tensor = outputs[family.class_output][0]
+    scores: torch.Tensor = logits.sigmoid() if is_rf_detr else logits.softmax(dim=1)
+    torch.testing.assert_close(prediction.class_scores, scores[:, classes_then_background])
+    torch.testing.assert_close(prediction.no_object_scores, torch.zeros(len(scores)) if is_rf_detr else scores[:, -1])
+    torch.testing.assert_close(prediction.mask_logits, outputs[family.mask_output][0])
+    assert prediction.is_mask_scored != is_rf_detr
+    is_padded: bool = family in (MaskClassificationFamily.EOMT, MaskClassificationFamily.EOMT_DINOV3)
+    assert prediction.placement == MaskPlacement(
+        image_size=ImageSize(width=100, height=50),
+        input_size=None if is_rf_detr else ImageSize(width=INPUT_SIZE, height=INPUT_SIZE),
+        content_size=ImageSize(width=INPUT_SIZE, height=INPUT_SIZE // 2) if is_padded else None,
+    )
 
 
 def test_a_processor_that_crops_images_is_refused(tmp_path: Path) -> None:

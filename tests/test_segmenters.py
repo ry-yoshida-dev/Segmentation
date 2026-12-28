@@ -1,11 +1,13 @@
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import numpy as np
 import pytest
 import torch
+from array_type import UInt8Array
 from conftest import FAMILIES, SettingsFactory, load_id2label, random_images, settings_of
+from image_container import ArrayImageContainer, ChannelOrder
 from inference_engine import Device
 from PIL import Image
 from tiny_checkpoints import INPUT_SIZE, Family, save_checkpoint
@@ -108,6 +110,9 @@ def test_windows_of_wide_and_tall_images_are_joined(tmp_path: Path) -> None:
     together: list[SemanticResult] = segmenter.segment_images(images)
     assert_same(together, [segmenter.segment(image) for image in images], 1e-4)
     assert all((result.class_map != SemanticResult.NO_CLASS).all() for result in together)
+    assert segmenter.segment(Image.new("RGB", (32, 1))).image_size.width == 32
+    with pytest.raises(ValueError, match="33x1 is too elongated for the model, which runs windows"):
+        segmenter.segment(Image.new("RGB", (33, 1)))
     with pytest.raises(ValueError, match="splits images into windows"):
         SegmentationModelLoader.load(dataclasses.replace(settings, task=SegmentationTask.PANOPTIC))
     with pytest.raises(ValueError, match="splits images into windows"):
@@ -139,6 +144,40 @@ def test_classes_to_find_are_checked_at_the_call(settings_factory: SettingsFacto
         segmenter.iter_segment_images([image], InstancePostProcessing(class_names=("unicorn",)))
     with pytest.raises(ValueError, match="stuff has no instances"):
         segmenter.iter_segment_images([image], InstancePostProcessing(class_names=("sky",)))
+
+
+def test_a_stream_may_reuse_the_array_of_a_frame(settings_factory: SettingsFactory) -> None:
+    segmenter: SemanticSegmenter = SemanticSegmenter(
+        SegmentationModelLoader.load(settings_factory(PixelClassificationFamily.SEGFORMER))
+    )
+    images: list[Image.Image] = [image for image in random_images() if image.size == (80, 60)]
+
+    def frames() -> Iterator[ArrayImageContainer]:
+        buffer: UInt8Array = np.empty((60, 80, 3), dtype=np.uint8)
+        for image in images:
+            buffer[:] = np.asarray(image)
+            yield ArrayImageContainer(buffer, ChannelOrder.RGB)
+
+    expected: list[SemanticResult] = segmenter.segment_images(images)
+    assert len(expected) == 2
+    assert_same(list(segmenter.iter_segment_images(frames())), expected, 1e-4)
+
+
+@pytest.mark.parametrize(
+    ("image", "message"),
+    [(Image.new("I;16", (8, 8)), "high-bit-depth"), (Image.new("RGB", (1000, 2)), "1000x2 is too elongated")],
+)
+def test_every_image_is_checked_before_the_first_is_segmented(
+    settings_factory: SettingsFactory, monkeypatch: pytest.MonkeyPatch, image: Image.Image, message: str
+) -> None:
+    model: SegmentationModel = SegmentationModelLoader.load(settings_factory(MaskClassificationFamily.EOMT))
+
+    def predict(*_: object) -> None:
+        pytest.fail("an image was segmented")
+
+    monkeypatch.setattr(type(model), "predict", predict)
+    with pytest.raises(ValueError, match=message):
+        SemanticSegmenter(model).segment_images([*random_images(), image])
 
 
 def test_no_images_give_no_results(settings_factory: SettingsFactory) -> None:

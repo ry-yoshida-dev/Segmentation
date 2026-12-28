@@ -1,7 +1,7 @@
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import ClassVar, cast
 
 import torch
 from image_tools import ImageSize
@@ -34,6 +34,12 @@ class PixelBatch:
     ------
     ValueError
         If ``pixel_values`` does not hold one image per row.
+    """
+
+    MAXIMUM_WINDOWS: ClassVar[int] = 32
+    """
+    Most windows of one image. Its class maps are joined at the size of the resized image: 32 windows of 512 pixels with
+    150 classes take 5 GB, and an image a few pixels high would take hundreds.
     """
 
     rows: tuple[InputRow, ...]
@@ -76,7 +82,7 @@ class PixelBatch:
         Raises
         ------
         ValueError
-            If an image is so elongated that its shorter side would vanish at the size of the input.
+            If ``check_image_size`` rejects an image.
         """
         by_image_size: defaultdict[ImageSize, list[int]] = defaultdict(list)
         mixed_images: list[Image.Image | torch.Tensor] = list(images)
@@ -149,10 +155,10 @@ class PixelBatch:
             pixel_values,
         )
 
-    @staticmethod
-    def check_image_size(processor: BaseImageProcessor, image_size: ImageSize) -> None:
+    @classmethod
+    def check_image_size(cls, processor: BaseImageProcessor, image_size: ImageSize) -> None:
         """
-        Reject an image a processor cannot resize.
+        Reject an image too elongated for a processor.
 
         Parameters
         ----------
@@ -164,9 +170,18 @@ class PixelBatch:
         Raises
         ------
         ValueError
-            If the image is so elongated that its shorter side would vanish at the size of the input.
+            If the shorter side of the image would vanish at the size of the input, or the image would be split into
+            more than ``MAXIMUM_WINDOWS`` windows.
         """
-        size: Mapping[str, int | None] = cast(Mapping[str, int | None], processor.to_dict().get("size") or {})
+        options: Mapping[str, object] = processor.to_dict()
+        longer_side: int = max(image_size.width, image_size.height)
+        shorter_side: int = min(image_size.width, image_size.height)
+        if options.get("do_split_image") is True and longer_side > cls.MAXIMUM_WINDOWS * shorter_side:
+            raise ValueError(
+                f"an image of {image_size.width}x{image_size.height} is too elongated for the model, which runs "
+                + f"windows along the longer side: at most {cls.MAXIMUM_WINDOWS} times the shorter one."
+            )
+        size: Mapping[str, int | None] = cast(Mapping[str, int | None], options.get("size") or {})
         shortest_edge: int | None = size.get("shortest_edge")
         longest_edge: int | None = size.get("longest_edge")
         if shortest_edge is None or longest_edge is None:

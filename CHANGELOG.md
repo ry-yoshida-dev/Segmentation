@@ -19,7 +19,11 @@ the API.
   their results were stretched over the whole image although the model never saw its edges.
 - **Breaking:** `stuff_class_names` naming a placeholder column such as `background` is refused; it was ignored.
 - **Breaking:** `InstanceResult.select` raises `IndexError` for negative rows, which counted from the end.
-- **Breaking:** `segment-images` refuses an output directory where a map would replace its image.
+- **Breaking:** `segment-images` refuses an output directory where a map or JSON file would replace any of the images,
+  also through a link.
+- **Breaking:** checkpoints that split images into windows refuse images more than 32 times longer than wide or high;
+  their class maps took 157 MB per window with 150 classes, 47 GB for an image of 3000x10.
+- `segment_images` checks every image before the first is segmented.
 - **Breaking:** `SegmentationModel.predict` returns an iterable to be read once, no list, so that class maps joined from
   windows are held for one image at a time.
 - A checkpoint that splits images into windows is refused for other tasks than semantic segmentation before its weights
@@ -38,6 +42,10 @@ the API.
 - An image so elongated that its shorter side vanishes at the size of the input is named in a `ValueError`,
   by `segment_tensors` before anything is computed. `segment-images` skips such an image like a broken file; it stopped
   the run, losing the results of the images in the same mini-batch.
+- Results made on the CPU by `to_result` shared the memory of their tensors, so editing one changed the other.
+- `iter_segment_images` gave the frames of a mini-batch the pixels of the last one when the stream reuses one array.
+- `segment-images` ended with a traceback, or with a bare error number, when the device is missing, a file is damaged or
+  no YAML, or the output directory cannot be written; it now names the cause, for the directory before loading the model.
 
 ## [0.2.0] - 2026-12-28
 

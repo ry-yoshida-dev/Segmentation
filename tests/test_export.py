@@ -49,7 +49,7 @@ def settings_of_export(
 
 
 def assert_same_outputs(model: SegmentationModel, expected: SegmentationModel) -> None:
-    images: list[Image.Image] = random_images()
+    images: list[Image.Image] = [*random_images(), Image.new("RGB", (50, 50), (178, 178, 178))]
     assert isinstance(model, (MaskClassificationModel, PixelClassificationModel))
     assert isinstance(expected, (MaskClassificationModel, PixelClassificationModel))
     for batch_size in (1, 3):

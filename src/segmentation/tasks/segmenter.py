@@ -159,9 +159,11 @@ class Segmenter[OptionsT, TensorsT, ResultT](ABC):
             If ``post_processing`` names a class the model lacks.
         ValueError
             If an image has a high bit depth or is too elongated for the model, or ``post_processing`` names a
-            class the task does not segment.
+            class the task does not segment; raised before any computation.
         """
-        return list(self.iter_segment_images(images, post_processing))
+        options: OptionsT = self._checked_options(post_processing)
+        checked_images: list[ImageInput] = self._checked_images(images)
+        return list(self._iter_results(checked_images, options))
 
     def iter_segment_images(
         self, images: Iterable[ImageInput], post_processing: OptionsT | None = None
@@ -276,13 +278,23 @@ class Segmenter[OptionsT, TensorsT, ResultT](ABC):
         return post_processing
 
     def _iter_results(self, images: Iterable[ImageInput], post_processing: OptionsT) -> Iterator[ResultT]:
-        for mini_batch in batched(images, self.model.settings.execution.batch_size):
-            rgb_images: list[Image.Image] = [
-                PILImageContainer.from_input(image, high_bit_depth=HighBitDepth.RAISE).value for image in mini_batch
-            ]
+        # Images are converted as they are read, since a stream may reuse the array of a frame for the next one.
+        converted: Iterator[Image.Image] = (
+            PILImageContainer.from_input(image, high_bit_depth=HighBitDepth.RAISE).value for image in images
+        )
+        for rgb_images in batched(converted, self.model.settings.execution.batch_size):
             image_sizes: list[ImageSize] = [ImageSize.from_image(image) for image in rgb_images]
             for prediction in self.model.predict(rgb_images, image_sizes):
                 yield self._to_result(self._decode(prediction, post_processing))
+
+    def _checked_images(self, images: Iterable[ImageInput]) -> list[ImageInput]:
+        image_list: list[ImageInput] = list(images)
+        for image in image_list:
+            if isinstance(image, Image.Image):
+                HighBitDepth.RAISE.to_8_bit(image)
+        for image_size in {ImageSize(width=image.width, height=image.height) for image in image_list}:
+            self.model.check_image_size(image_size)
+        return image_list
 
     @staticmethod
     def _checked_tensors(images: torch.Tensor | Sequence[torch.Tensor]) -> list[torch.Tensor]:

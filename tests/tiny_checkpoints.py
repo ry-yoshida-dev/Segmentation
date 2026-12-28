@@ -37,8 +37,9 @@ FIXED_SIZE: dict[str, int] = {"height": INPUT_SIZE, "width": INPUT_SIZE}
 QUERY_COUNT: int = 12
 WIDTH: int = 16
 HEADS: int = 2
-# The group norms of Mask2Former have 32 groups.
-NORMALIZED_WIDTH: int = 32
+# The group norms of Mask2Former have 32 groups. A group of one channel turns the features of a blank image into zeros,
+# whose rounding errors the layer norms after it blow up, so every group has two.
+NORMALIZED_WIDTH: int = 64
 
 
 def eomt(id2label: dict[int, str]) -> PreTrainedModel:
