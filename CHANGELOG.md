@@ -7,6 +7,8 @@ the API.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Added
 
 - `iter_segment_tensors` of every segmenter, which keeps the results of one image at a time on the device.
