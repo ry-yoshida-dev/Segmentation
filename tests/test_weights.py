@@ -53,8 +53,8 @@ def checking(intended_use: IntendedUse) -> ModelDownloader:
 def test_every_preset_names_pinned_catalog_weights(name: str) -> None:
     settings: SegmentationModelSettings = SEGMENTATION_PRESETS.load(name)
     weights: ModelWeights = SEGMENTATION_WEIGHTS.get(settings.weights.name)
-    snapshot: HubSnapshot | None = weights.snapshot
-    assert snapshot is not None
+    assert isinstance(weights.files, HubSnapshot)
+    snapshot: HubSnapshot = weights.files
     assert SEGMENTATION_WEIGHTS.get(snapshot.repository_id) == weights
     assert COMMIT.fullmatch(snapshot.revision)
     assert tuple(snapshot_file.path for snapshot_file in snapshot.files) == LOADED_FILES
