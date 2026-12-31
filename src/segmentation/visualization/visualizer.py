@@ -162,7 +162,7 @@ class SegmentationVisualizer:
                 f"canvas size ({canvas.width}, {canvas.height}) differs from the result's image size "
                 + f"({image_size.width}, {image_size.height})."
             )
-        regions: DrawnRegions = DrawnRegions.of(result)
+        regions: DrawnRegions = DrawnRegions.from_result(result)
         areas: Int64Array = regions.areas()
         order: Int64Array = np.argsort(-areas, kind="stable").astype(np.int64)
         colors: UInt8Array = self._colors(regions.class_indices)

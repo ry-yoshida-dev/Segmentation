@@ -31,7 +31,7 @@ class DrawnRegions:
     confidences: Float64Array | None
 
     @classmethod
-    def of(cls, result: SemanticResult | InstanceResult | PanopticResult) -> Self:
+    def from_result(cls, result: SemanticResult | InstanceResult | PanopticResult) -> Self:
         """
         Read the regions of a result.
 

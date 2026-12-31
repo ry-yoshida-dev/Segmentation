@@ -96,7 +96,7 @@ def test_a_label_is_anchored_at_the_pixel_of_its_region_nearest_to_the_center() 
         class_set=CityscapesClass,
     )
     # The centroid of the second region, an angle, lies outside it, at (2.77, 0.77).
-    anchors: Float64Array = DrawnRegions.of(result).label_anchors(np.arange(2, dtype=np.int64))
+    anchors: Float64Array = DrawnRegions.from_result(result).label_anchors(np.arange(2, dtype=np.int64))
     np.testing.assert_array_equal(anchors, [[4.0, 2.0], [3.0, 0.0]])
 
 
